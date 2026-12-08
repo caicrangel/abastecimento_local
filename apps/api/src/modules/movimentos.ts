@@ -18,6 +18,7 @@ import {
   resumoMovimento,
   ultimasLeituras,
   estaAtrasado,
+  movimentosFechados,
 } from '../services/movimentos';
 import { ordenarNumero } from '../lib/util';
 
@@ -39,7 +40,12 @@ export async function movimentosRotas(app: FastifyInstance) {
     return Promise.all(lista.map((m) => resumoMovimento(m)));
   });
 
-  app.get<{ Params: { id: string } }>('/api/movimentos/:id', { config: { admin: true } }, async (req) => {
+  // aba Movimentos (qualquer perfil): os fechados, com quem pode reabrir
+  app.get('/api/movimentos/fechados', async (req) => movimentosFechados(usuarioDe(req)));
+
+  // detalhe (só leitura para o abastecedor; o quadro é o mesmo do admin)
+  app.get<{ Params: { id: string } }>('/api/movimentos/:id', async (req) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
     const r = await resumoMovimento({ id: req.params.id });
     if (!r) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
     const quadro = await montarQuadro(r.id, usuarioDe(req).id);
@@ -56,7 +62,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     return resumoMovimento(m);
   });
 
-  // admin reabre qualquer movimento; abastecedor só o último, enquanto o próximo não foi aberto (se a opção estiver ligada)
+  // admin reabre qualquer movimento; abastecedor só o último, se ele iniciou ou fechou (e a opção estiver ligada)
   app.post<{ Params: { id: string } }>('/api/movimentos/:id/reabrir', async (req) => {
     const { justificativa } = justificativaSchema.parse(req.body);
     const u = usuarioDe(req);

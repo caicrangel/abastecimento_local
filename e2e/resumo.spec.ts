@@ -1,10 +1,10 @@
 import { entrar, expect, garantirMovimento, pendentes, preencherESalvar, test } from './apoio';
 
-test('abastecedor: navegação só com Painel e Resumo; Resumo mostra a noite dele', async ({ page }) => {
+test('abastecedor: navegação Painel, Movimentos e Resumo; Resumo mostra a noite dele', async ({ page }) => {
   await entrar(page, 'marcos');
   await garantirMovimento(page);
   const nav = page.getByRole('navigation', { name: 'Navegação' });
-  await expect(nav.getByRole('link')).toHaveText([/Painel/, /Resumo/]);
+  await expect(nav.getByRole('link')).toHaveText([/Painel/, /Movimentos/, /Resumo/]);
   await expect(nav.getByRole('link', { name: /Lançar/ })).toHaveCount(0);
 
   // lança um veículo e confere que aparece em "Minha noite"

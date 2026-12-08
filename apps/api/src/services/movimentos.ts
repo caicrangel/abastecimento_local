@@ -234,7 +234,10 @@ export async function reabrirMovimento(movimentoId: string, usuarioId: string, j
     if (m.status === 'ABERTO') throw erro(409, 'MOVIMENTO_JA_ABERTO', 'O movimento já está aberto.');
     if (!admin) {
       if (!cfg.abastecedor_reabre_no_plantao) throw erro(403, 'SEM_PERMISSAO', 'Só o administrador pode reabrir o movimento.');
-      // o abastecedor reabre só o último movimento, enquanto o próximo não foi aberto
+      // só quem iniciou ou fechou o movimento; os outros operadores pedem ao administrador
+      if (m.aberto_por !== usuarioId && m.fechado_por !== usuarioId)
+        throw erro(403, 'SEM_PERMISSAO', 'Só o operador que iniciou ou fechou este movimento (ou o administrador) pode reabrir.');
+      // e só o último movimento, enquanto o próximo não foi aberto
       const depois = await tx.movimentos.findFirst({ where: { data_referencia: { gt: m.data_referencia } }, select: { data_referencia: true } });
       if (depois)
         throw erro(403, 'FORA_DO_PLANTAO', `O movimento de ${formatDataBR(isoData(depois.data_referencia))} já foi aberto depois deste. Peça ao administrador para reabrir o de ${formatDataBR(isoData(m.data_referencia))}.`);
@@ -600,20 +603,37 @@ export async function resumoMovimento(m: { id: string } | null) {
   };
 }
 
+/**
+ * Movimentos fechados (aba Movimentos). `pode_reabrir`: o usuário pode reabrir este (regra do reabrirMovimento):
+ * admin, qualquer um sem outro aberto; abastecedor, o último, se ele iniciou ou fechou e a opção estiver ligada.
+ */
+export async function movimentosFechados(usuario: { id: string; perfil: string }, limite = 60) {
+  const cfg = await obterConfig();
+  const aberto = await movimentoAberto();
+  const lista = await prisma.movimentos.findMany({ where: { status: 'FECHADO' }, orderBy: { data_referencia: 'desc' }, take: limite });
+  const maisNovo = await prisma.movimentos.findFirst({ orderBy: { data_referencia: 'desc' }, select: { id: true } });
+  return Promise.all(
+    lista.map(async (m) => {
+      const r = (await resumoMovimento(m))!;
+      const meu = m.aberto_por === usuario.id || m.fechado_por === usuario.id;
+      const pode = !aberto && (usuario.perfil === 'ADMIN' || (cfg.abastecedor_reabre_no_plantao && meu && maisNovo?.id === m.id));
+      return { ...r, meu, pode_reabrir: pode };
+    }),
+  );
+}
+
 /** Estado da tela T09: aberto, fechado ou sem movimento. */
 export async function estadoAtual(usuarioId: string | null) {
   const dataRef = hojeLocal();
   const aberto = await movimentoAberto();
-  const maisRecente = aberto ? null : await prisma.movimentos.findFirst({ orderBy: { data_referencia: 'desc' } });
-  // aberto: é ele. Sem aberto: o de hoje (já fechado) fica na tela; se o de hoje ainda não existe, a tela é "abrir"
-  const doDia = aberto ?? (maisRecente && isoData(maisRecente.data_referencia) === dataRef ? maisRecente : null);
-  const movimento = await resumoMovimento(doDia);
+  // o Painel mostra só o movimento ABERTO; fechado, ele vai para a aba Movimentos e o Painel volta a "Iniciar"
+  const movimento = await resumoMovimento(aberto);
+  const deHoje = aberto ? null : await prisma.movimentos.findUnique({ where: { data_referencia: dataDB(dataRef) }, include: { fechador: { select: { nome: true } } } });
   const ultimoAnterior = await prisma.movimentos.findFirst({
     where: { data_referencia: { lt: dataDB(movimento?.data_referencia ?? somarDias(dataRef, 1)) } },
     orderBy: { data_referencia: 'desc' },
   });
   const ultimo = await resumoMovimento(ultimoAnterior);
-  const cfgReabre = (await obterConfig()).abastecedor_reabre_no_plantao;
   let quadro = null;
   if (movimento) quadro = await montarQuadro(movimento.id, usuarioId);
   else {
@@ -644,14 +664,12 @@ export async function estadoAtual(usuarioId: string | null) {
     agora: new Date(),
     data_referencia_atual: dataRef,
     movimento: movimento ? { ...movimento, atrasado: estaAtrasado(movimento) } : null,
-    // pode abrir o de hoje se nenhum estiver aberto e o de hoje ainda não existir
-    pode_abrir: !aberto && !movimento,
+    // pode iniciar o de hoje se nenhum estiver aberto e o de hoje ainda não existir (um movimento por data)
+    pode_abrir: !aberto && !deHoje,
+    /** o movimento de hoje já foi feito (fechado): o próximo só amanhã, ou reabrindo este */
+    hoje_feito: deHoje ? { id: deHoje.id, fechado_por_nome: deHoje.fechador?.nome ?? null, fechado_em: deHoje.fechado_em } : null,
     // o abastecedor corrige/desfaz os próprios registros sem limite de minutos enquanto o movimento estiver aberto
     corrige_no_plantao: !!movimento && movimento.status === 'ABERTO' && (await obterConfig()).abastecedor_corrige_no_plantao,
-    // e reabre o último movimento fechado enquanto o próximo não foi aberto (o admin reabre qualquer um, em Movimento)
-    pode_reabrir: !aberto && cfgReabre && (movimento ? movimento.status === 'FECHADO' : !!maisRecente),
-    /** o movimento que o abastecedor pode reabrir (o último), quando a tela é "abrir o de hoje" */
-    reabrivel: !aberto && !movimento && maisRecente && cfgReabre ? { id: maisRecente.id, data_referencia: isoData(maisRecente.data_referencia)! } : null,
     ultimo,
     quadro,
     hora_texto: formatHoraBR(new Date(), fuso()),

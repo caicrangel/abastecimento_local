@@ -79,8 +79,8 @@ export interface EstadoAtual {
   movimento: ResumoMovimento | null;
   pode_abrir: boolean;
   pode_reabrir?: boolean;
-  /** Último movimento (fechado) que ainda dá para reabrir, quando a tela é "abrir o de hoje". */
-  reabrivel?: { id: string; data_referencia: string } | null;
+  /** O movimento de hoje já foi feito (fechado): o próximo só no dia seguinte, ou reabrindo este. */
+  hoje_feito?: { id: string; fechado_por_nome: string | null; fechado_em: string | null } | null;
   /** Movimento aberto: o abastecedor corrige os próprios registros sem limite de minutos. */
   corrige_no_plantao?: boolean;
   ultimo: ResumoMovimento | null;
@@ -155,4 +155,11 @@ export interface Veiculo {
   ultimo_abastecimento?: string | null;
   dias_sem_abastecer?: number | null;
   situacao_at?: 'ok' | 'atencao' | 'critico';
+}
+
+/** Item da aba Movimentos (fechados). */
+export interface MovimentoFechado extends ResumoMovimento {
+  /** o usuário iniciou ou fechou este movimento */
+  meu: boolean;
+  pode_reabrir: boolean;
 }

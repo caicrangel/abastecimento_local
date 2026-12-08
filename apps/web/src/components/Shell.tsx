@@ -13,6 +13,7 @@ import { Sheet } from './Sheet';
 // O abastecedor trabalha todo no Painel (quadro → lançar / não abasteceu); Resumo é só informativo.
 const NAV_ABASTECEDOR = [
   { to: '/', rotulo: 'Painel', Ic: IcPainel, end: true },
+  { to: '/movimentos', rotulo: 'Movimentos', Ic: IcCalendario },
   { to: '/resumo', rotulo: 'Resumo da noite', curto: 'Resumo', Ic: IcGrafico },
 ];
 const NAV_ADMIN = [

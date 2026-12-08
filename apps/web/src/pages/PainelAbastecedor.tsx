@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { formatDataBR, formatHoraBR } from '@cbh/shared';
 import { api, ApiError, mensagemErro } from '../lib/api';
@@ -7,10 +7,11 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
-import { IcAlerta, IcBomba, IcCheck, IcDesfazer, IcSelecao } from '../components/Icones';
+import { IcAlerta, IcBomba, IcCheck, IcSelecao } from '../components/Icones';
 import { LoteSheet } from '../components/LoteSheet';
 import { Progresso } from '../components/Progresso';
 import { LegendaQuadro, Quadro } from '../components/Quadro';
+import { ReabrirMovimento } from '../components/ReabrirMovimento';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 
@@ -62,7 +63,7 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
   const abrir = useMutation({
     mutationFn: () => api('/api/movimentos/abrir', { method: 'POST' }),
     onSuccess: () => {
-      toast(`Movimento de ${data} aberto`, 'sucesso');
+      toast(`Movimento de ${data} iniciado`, 'sucesso');
       setConfirmar(false);
       qc.invalidateQueries();
     },
@@ -84,14 +85,19 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
           <p className="font-semibold">{erro}</p>
         </div>
       )}
-      <button className="btn btn-primary btn-lg btn-block !min-h-[72px] !text-xl" onClick={() => { setErro(null); setConfirmar(true); }} data-testid="btn-abrir">
-        Abrir movimento de {data}
-      </button>
-      {e.reabrivel && (
-        <div className="flex flex-wrap items-center gap-3 -mt-2" data-testid="reabrir-anterior">
-          <p className="text-sm text-muted flex-1 min-w-56">Precisa corrigir o movimento de {formatDataBR(e.reabrivel.data_referencia)}? Dá para reabrir enquanto o de hoje não for aberto.</p>
-          <ReabrirNoPlantao movimentoId={e.reabrivel.id} data={e.reabrivel.data_referencia} />
+      {e.hoje_feito ? (
+        <div className="card card-pad flex flex-col gap-3" data-testid="hoje-feito">
+          <p className="font-semibold">
+            O movimento de hoje ({data}) já foi fechado{e.hoje_feito.fechado_por_nome ? ` por ${e.hoje_feito.fechado_por_nome}` : ''}
+            {e.hoje_feito.fechado_em ? ` às ${formatHoraBR(e.hoje_feito.fechado_em)}` : ''}. O próximo pode ser iniciado amanhã.
+          </p>
+          <p className="text-sm text-muted">Para corrigir algo nele, abra a aba Movimentos: quem iniciou ou fechou pode reabrir.</p>
+          <Link to="/movimentos" className="btn btn-soft self-start" data-testid="ir-movimentos">Ver movimentos fechados</Link>
         </div>
+      ) : (
+        <button className="btn btn-primary btn-lg btn-block !min-h-[72px] !text-xl" onClick={() => { setErro(null); setConfirmar(true); }} data-testid="btn-abrir">
+          Iniciar movimento de {data}
+        </button>
       )}
       <div className="grid gap-4 desk:grid-cols-[1fr_320px]">
         <div className="card card-pad">
@@ -100,11 +106,11 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
         </div>
         <ResumoUltimo u={e.ultimo} />
       </div>
-      <Sheet aberto={confirmar} aoFechar={() => setConfirmar(false)} titulo={`Abrir o movimento de ${data}?`} id="confirma-abrir">
+      <Sheet aberto={confirmar} aoFechar={() => setConfirmar(false)} titulo={`Iniciar o movimento de ${data}?`} id="confirma-abrir">
         <p className="mb-4">Os <b>{n}</b> veículos da lista diária entram como pendentes (cinza). O movimento fica aberto até ser fechado — mesmo depois da meia-noite ou na troca de operador — e só fecha quando todos estiverem abastecidos ou marcados como não abastecidos, com a roleta anotada.</p>
         <div className="flex gap-2">
           <button className="btn btn-ghost" onClick={() => setConfirmar(false)}>Cancelar</button>
-          <button className="btn btn-primary flex-1" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="confirmar-abrir">Abrir movimento</button>
+          <button className="btn btn-primary flex-1" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="confirmar-abrir">Iniciar movimento</button>
         </div>
       </Sheet>
     </div>
@@ -197,7 +203,7 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
               Movimento fechado {mov.fechado_por_nome ? `por ${mov.fechado_por_nome}` : ''} {mov.fechado_em ? `às ${formatHoraBR(mov.fechado_em)}` : ''}.{' '}
               {e.pode_reabrir ? 'Dá para reabrir para atualizar ou corrigir enquanto o próximo movimento não for aberto.' : 'Quadro final do dia (só leitura).'}
             </p>
-            {e.pode_reabrir && <ReabrirNoPlantao movimentoId={mov.id} data={mov.data_referencia} />}
+            {e.pode_reabrir && <ReabrirMovimento movimentoId={mov.id} data={mov.data_referencia} />}
           </div>
         )}
       </section>
@@ -294,7 +300,7 @@ export function FecharMovimento({ e, aoFechar, aoAbrirVeiculo, aoConcluir }: { e
   const m = useMutation({
     mutationFn: () => api(`/api/movimentos/${mov.id}/fechar`, { method: 'POST' }),
     onSuccess: () => {
-      toast(`Movimento de ${formatDataBR(mov.data_referencia)} fechado`, 'sucesso');
+      toast(`Movimento de ${formatDataBR(mov.data_referencia)} fechado: está na aba Movimentos`, 'sucesso');
       qc.invalidateQueries();
       aoConcluir();
     },
@@ -337,40 +343,3 @@ export function FecharMovimento({ e, aoFechar, aoAbrirVeiculo, aoConcluir }: { e
   );
 }
 
-/** Abastecedor reabre o último movimento enquanto o próximo não foi aberto (Configurações > Movimento > Permissões). */
-function ReabrirNoPlantao({ movimentoId, data }: { movimentoId: string; data: string }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [aberto, setAberto] = useState(false);
-  const [motivo, setMotivo] = useState('');
-  const m = useMutation({
-    mutationFn: () => api(`/api/movimentos/${movimentoId}/reabrir`, { method: 'POST', json: { justificativa: motivo.trim() } }),
-    onSuccess: () => {
-      toast('Movimento reaberto: toque num veículo ou em Resumo › Meus lançamentos para corrigir', 'sucesso');
-      setAberto(false);
-      setMotivo('');
-      qc.invalidateQueries();
-    },
-    onError: (err) => toast(mensagemErro(err), 'erro'),
-  });
-  const sugestoes = ['Corrigir um lançamento', 'Veículo chegou depois', 'Marcação errada'];
-  return (
-    <>
-      <button className="btn btn-soft" onClick={() => setAberto(true)} data-testid="btn-reabrir-plantao"><IcDesfazer tamanho={18} /> Reabrir movimento</button>
-      <Sheet aberto={aberto} aoFechar={() => setAberto(false)} titulo={`Reabrir o movimento de ${formatDataBR(data)}?`} id="reabrir-plantao">
-        <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); if (motivo.trim().length >= 3) m.mutate(); }}>
-          <p className="text-sm text-muted">O movimento volta a ficar aberto para lançar, corrigir ou desfazer marcações. Feche de novo quando terminar.</p>
-          <label className="campo-label" htmlFor="motivo-reabrir">Motivo</label>
-          <div className="flex flex-wrap gap-2">
-            {sugestoes.map((t) => <button key={t} type="button" className="chip" aria-pressed={motivo === t} onClick={() => setMotivo(t)}>{t}</button>)}
-          </div>
-          <textarea id="motivo-reabrir" className="input" rows={2} maxLength={500} value={motivo} onChange={(ev) => setMotivo(ev.target.value)} placeholder="Ex.: corrigir o diesel do 30123" data-testid="motivo-reabrir" />
-          <div className="flex gap-2">
-            <button type="button" className="btn btn-ghost flex-1" onClick={() => setAberto(false)}>Cancelar</button>
-            <button className="btn btn-primary flex-1" disabled={motivo.trim().length < 3 || m.isPending} data-testid="confirmar-reabrir">Reabrir</button>
-          </div>
-        </form>
-      </Sheet>
-    </>
-  );
-}

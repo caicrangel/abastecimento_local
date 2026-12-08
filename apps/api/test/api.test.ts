@@ -294,8 +294,19 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     expect((await lancar(app, marcos, { veiculo_id: vs[1].id, roleta: 5, arla_l: 0, diesel_l: 50 })).json().erro).toBe('SEM_MOVIMENTO_ABERTO');
     // abrir de novo no mesmo dia: já fechado
     expect((await post('/api/movimentos/abrir', marcos)).json().erro).toBe('MOVIMENTO_JA_FECHADO');
-    // abastecedor reabre o movimento do plantão em curso, com motivo (vai para a auditoria)
-    expect((await get('/api/movimentos/atual', marcos)).json().pode_reabrir).toBe(true);
+    // fechado: sai do Painel (que volta a "Iniciar") e vai para a aba Movimentos
+    const est = (await get('/api/movimentos/atual', marcos)).json();
+    expect(est.movimento).toBeNull();
+    expect(est.pode_abrir).toBe(false); // o de hoje já foi feito
+    expect(est.hoje_feito).toMatchObject({ id: m.id, fechado_por_nome: 'Marcos' });
+    const fechados = (await get('/api/movimentos/fechados', marcos)).json();
+    expect(fechados[0]).toMatchObject({ id: m.id, meu: true, pode_reabrir: true });
+    // joana não iniciou nem fechou: não reabre
+    expect((await get('/api/movimentos/fechados', joana)).json()[0]).toMatchObject({ meu: false, pode_reabrir: false });
+    expect((await post(`/api/movimentos/${m.id}/reabrir`, joana, { justificativa: 'quero' })).json().erro).toBe('SEM_PERMISSAO');
+    // o detalhe (quadro) abre para qualquer perfil, só leitura
+    expect((await get(`/api/movimentos/${m.id}`, joana)).json().quadro.itens).toHaveLength(3);
+    // marcos (iniciou e fechou) reabre, com motivo (vai para a auditoria)
     expect((await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: '' })).statusCode).toBe(400);
     const r1 = await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'Corrigir um lançamento' });
     expect(r1.statusCode, r1.body).toBe(200);
@@ -332,7 +343,7 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
 
     // opção desligada em Configurações: abastecedor não reabre nem o do plantão
     expect((await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { abastecedor_reabre_no_plantao: false } })).statusCode).toBe(200);
-    expect((await get('/api/movimentos/atual', marcos)).json().pode_reabrir).toBe(false);
+    expect((await get('/api/movimentos/fechados', marcos)).json()[0].pode_reabrir).toBe(false);
     const r3 = await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'teste' });
     expect(r3.json().erro).toBe('SEM_PERMISSAO');
     // admin reabre qualquer um, com justificativa
@@ -360,7 +371,9 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     const e2 = (await get('/api/movimentos/atual', joana)).json();
     expect(e2.movimento).toBeNull();
     expect(e2.pode_abrir).toBe(true);
-    expect(e2.reabrivel).toMatchObject({ id: ontem.id, data_referencia: '2026-01-05' });
+    // quem iniciou (marcos) e quem fechou (joana) podem reabrir; o admin também
+    expect((await get('/api/movimentos/fechados', joana)).json()[0]).toMatchObject({ id: ontem.id, pode_reabrir: true });
+    expect((await get('/api/movimentos/fechados', marcos)).json()[0]).toMatchObject({ id: ontem.id, pode_reabrir: true });
     expect(e2.ultimo.id).toBe(ontem.id);
     const hoje = await abrir(joana);
     expect((await get('/api/movimentos/atual', joana)).json().movimento.id).toBe(hoje.id);

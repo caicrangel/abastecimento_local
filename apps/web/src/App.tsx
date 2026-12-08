@@ -10,6 +10,7 @@ import { TrocarSenha } from './pages/TrocarSenha';
 import { PainelAbastecedor } from './pages/PainelAbastecedor';
 import { Lancar } from './pages/Lancar';
 import { Resumo } from './pages/Resumo';
+import { Movimentos } from './pages/Movimentos';
 import { MeusLancamentos } from './pages/MeusLancamentos';
 import { PainelAdmin } from './pages/PainelAdmin';
 import { Movimento } from './pages/Movimento';
@@ -86,6 +87,8 @@ function Rotas() {
         <Route path="/lancar" element={<Lancar />} />
         <Route path="/meus" element={<MeusLancamentos />} />
         <Route path="/resumo" element={<Resumo />} />
+        <Route path="/movimentos" element={<Movimentos />} />
+        <Route path="/movimentos/:id" element={<Movimentos />} />
         <Route path="/envios" element={<PendenciasEnvio />} />
         <Route path="/trocar-senha" element={<TrocarSenha />} />
         <Route path="/movimento" element={soAdmin(<Movimento />)} />
