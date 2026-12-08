@@ -22,7 +22,7 @@ import { env } from '../env';
 import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
-import { dataRefAgora, ultimosAbastecimentos } from '../services/movimentos';
+import { hojeLocal, ultimosAbastecimentos } from '../services/movimentos';
 
 type TipoCol = 'texto' | 'inteiro' | 'decimal' | 'pct' | 'data' | 'datahora' | 'hora' | 'link';
 interface Coluna {
@@ -63,7 +63,7 @@ export const RELATORIOS: Record<string, string> = {
 const flagTxt = (fs: string[]) => fs.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ');
 
 async function periodo(f: Filtros) {
-  const ate = f.ate ?? (await dataRefAgora());
+  const ate = f.ate ?? hojeLocal();
   const de = f.de ?? somarDias(ate, -6);
   return { de, ate, where: { data_referencia: { gte: dataDB(de), lte: dataDB(ate) } } };
 }

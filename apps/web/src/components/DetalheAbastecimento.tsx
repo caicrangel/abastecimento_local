@@ -28,7 +28,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
   const [fotoGrande, setFotoGrande] = useState(false);
   const a = q.data;
   const minutos = a ? (Date.now() - new Date(a.registrado_em).getTime()) / 60_000 : 0;
-  // no plantão em curso (movimento aberto/reaberto) o abastecedor corrige os seus sem limite de minutos
+  // com o movimento aberto (ou reaberto) o abastecedor corrige os seus sem limite de minutos
   const noPlantao = !!a && !!estado.data?.corrige_no_plantao && estado.data.movimento?.id === a.movimento_id;
   const proprioNaJanela = !!a && a.usuario_id === usuario?.id && a.movimento_status === 'ABERTO' && (minutos <= config.janela_correcao_min || noPlantao);
   const podeCorrigir = admin || proprioNaJanela;

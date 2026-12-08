@@ -53,25 +53,6 @@ export function dataLocalISO(data: Date, fuso = FUSO_PADRAO): string {
   return `${p.ano}-${pad(p.mes)}-${pad(p.dia)}`;
 }
 
-/**
- * RN-01 / RN-14: data de referência do movimento.
- * Hoje se a hora local for ≥ horaFim (padrão 06:00); senão, ontem.
- */
-export function dataReferencia(agora: Date, horaFim = '06:00', fuso = FUSO_PADRAO): string {
-  const p = partesLocais(agora, fuso);
-  const hoje = `${p.ano}-${pad(p.mes)}-${pad(p.dia)}`;
-  const min = p.hora * 60 + p.minuto;
-  return min >= minutosDoDia(horaFim) ? hoje : somarDias(hoje, -1);
-}
-
-/**
- * Momento em que o movimento de `dataRef` atinge o fim do turno (dia seguinte às horaFim).
- * Usado no fechamento automático: retorna true se `agora` já passou desse ponto.
- */
-export function turnoEncerrado(dataRef: string, agora: Date, horaFim = '06:00', fuso = FUSO_PADRAO): boolean {
-  return dataReferencia(agora, horaFim, fuso) > dataRef;
-}
-
 /** Diferença em dias inteiros entre duas datas ISO (b - a). */
 export function diasEntre(aIso: string, bIso: string): number {
   const [a1, a2, a3] = aIso.split('-').map(Number);

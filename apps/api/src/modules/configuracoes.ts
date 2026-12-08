@@ -35,7 +35,6 @@ export async function configuracoesRotas(app: FastifyInstance) {
     const atual = await obterConfig();
     const nova = configSchema.parse(mesclarConfig(atual, parcial as Partial<Config>));
     if (nova.at_dias_atencao > nova.at_dias_critico) throw erro(400, 'VALIDACAO', 'Dias de atenção (AT) deve ser menor ou igual ao crítico.');
-    if (nova.movimento_hora_inicio === nova.movimento_hora_fim) throw erro(400, 'VALIDACAO', 'Início e fim do movimento não podem ser iguais.');
     const chaves = Object.keys(parcial) as (keyof Config)[];
     await prisma.$transaction(async (tx) => {
       for (const k of chaves) {

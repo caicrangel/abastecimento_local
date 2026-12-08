@@ -69,6 +69,7 @@ export interface ResumoMovimento {
   nao_abastecidos: number;
   pendentes: number;
   total: number;
+  /** aberto há mais de 24 h (só aviso) */
   atrasado?: boolean;
 }
 
@@ -78,7 +79,9 @@ export interface EstadoAtual {
   movimento: ResumoMovimento | null;
   pode_abrir: boolean;
   pode_reabrir?: boolean;
-  /** Movimento aberto do plantão em curso: o abastecedor corrige os próprios registros sem limite de minutos. */
+  /** Último movimento (fechado) que ainda dá para reabrir, quando a tela é "abrir o de hoje". */
+  reabrivel?: { id: string; data_referencia: string } | null;
+  /** Movimento aberto: o abastecedor corrige os próprios registros sem limite de minutos. */
   corrige_no_plantao?: boolean;
   ultimo: ResumoMovimento | null;
   quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;

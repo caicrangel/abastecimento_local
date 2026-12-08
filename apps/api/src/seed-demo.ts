@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { dataReferencia, somarDias } from '@cbh/shared';
+import { dataLocalISO, somarDias } from '@cbh/shared';
 import { prisma } from './db';
 import { env } from './env';
 import { hashSenha } from './lib/senha';
@@ -86,7 +86,7 @@ async function main() {
   const thumb = await sharp(foto).resize(240).jpeg({ quality: 60 }).toBuffer();
 
   const motivos = await prisma.motivos_nao_abastecimento.findMany({ where: { sistema: false, ativo: true } });
-  const hojeRef = dataReferencia(new Date(), '06:00', env.TZ);
+  const hojeRef = dataLocalISO(new Date(), env.TZ);
   const roleta = new Map(todos.map((v) => [v.id, inteiro(10_000, 400_000)]));
   const pausado = todos.find((v) => v.numero_ordem === '30199')!; // fica sem abastecer (alerta de AT)
 

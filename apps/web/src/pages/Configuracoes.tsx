@@ -20,7 +20,7 @@ type Sec = { rota: string; titulo: string; chaves: (keyof Config)[] };
 /** Seções da aba — cada uma lista as chaves de configuração que edita (usado para "restaurar padrão"). */
 const SECOES: Sec[] = [
   { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'] },
-  { rota: 'movimento', titulo: 'Movimento', chaves: ['movimento_hora_inicio', 'movimento_hora_fim', 'abertura_automatica', 'fechamento_automatico', 'abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'] },
+  { rota: 'movimento', titulo: 'Movimento', chaves: ['abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'] },
   { rota: 'lancamento', titulo: 'Lançamento', chaves: ['atalhos_arla', 'pedir_km', 'exigir_foto', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s', 'motivos_roleta_nao_lida', 'campos_extras'] },
   { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'roleta_salto_max', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'] },
   { rota: 'motivos', titulo: 'Motivos de não abastecimento', chaves: [] },
@@ -183,10 +183,6 @@ function Numero({ valor, aoMudar, min, max, passo = 1, sufixo, id }: { valor: nu
   );
 }
 
-function Hora({ valor, aoMudar }: { valor: string; aoMudar: (v: string) => void }) {
-  return <input type="time" className="input !w-36" value={valor} onChange={(e) => e.target.value && aoMudar(e.target.value)} />;
-}
-
 function Cor({ valor, aoMudar, sugestoes }: { valor: string; aoMudar: (v: string) => void; sugestoes: string[] }) {
   const [txt, setTxt] = useState(valor);
   useEffect(() => setTxt(valor), [valor]);
@@ -340,17 +336,18 @@ function SecAparencia({ c, set }: { c: Config; set: Setter }) {
 function SecMovimento({ c, set }: { c: Config; set: Setter }) {
   return (
     <>
-      <Grupo titulo="Horário do movimento" dica="O movimento é a noite de abastecimento. Antes do horário de fim, lançamentos ainda contam para o dia anterior.">
-        <Linha rotulo="Início"><Hora valor={c.movimento_hora_inicio} aoMudar={(v) => set('movimento_hora_inicio', v)} /></Linha>
-        <Linha rotulo="Fim" dica="Ex.: 06:00 — às 05:59 ainda é o movimento de ontem"><Hora valor={c.movimento_hora_fim} aoMudar={(v) => set('movimento_hora_fim', v)} /></Linha>
-      </Grupo>
-      <Grupo titulo="Automação">
-        <Liga rotulo="Abrir o movimento automaticamente" dica="No horário de início, se ninguém abriu. Sem isso, o primeiro lançamento abre." valor={c.abertura_automatica} aoMudar={(v) => set('abertura_automatica', v)} />
-        <Liga rotulo="Fechar o movimento automaticamente" dica="No horário de fim, se todos os veículos da lista estiverem resolvidos. Pendências mantêm aberto." valor={c.fechamento_automatico} aoMudar={(v) => set('fechamento_automatico', v)} />
+      <Grupo titulo="Como funciona o movimento" dica="Não depende de horário.">
+        <ul className="text-sm flex flex-col gap-1.5 list-disc pl-5" data-testid="regras-movimento">
+          <li>O operador que chega <b>abre o movimento do dia</b>: os veículos da lista entram cinza (pendentes).</li>
+          <li>O movimento pertence ao <b>dia em que foi aberto</b>. Aberto dia 07 às 17:00 e fechado dia 08 às 05:00 é o movimento de 07.</li>
+          <li>Ele continua aberto depois da meia-noite e na troca de operador (12x36): quem chega continua no mesmo.</li>
+          <li>Só fecha quando <b>todos</b> estiverem abastecidos ou marcados como não abastecidos <b>com a roleta anotada</b>. Ninguém fecha por horário.</li>
+          <li>Enquanto um movimento estiver aberto, não dá para abrir outro. Se ficar aberto mais de 24 h, o painel do admin avisa.</li>
+        </ul>
       </Grupo>
       <Grupo titulo="Permissões do abastecedor">
-        <Liga rotulo="Abastecedor pode reabrir o movimento durante o plantão" dica={`Para atualizar ou corrigir algo depois de fechar. Vale só até o fim do plantão (${c.movimento_hora_fim}); depois, só o administrador reabre. O motivo fica na auditoria.`} valor={c.abastecedor_reabre_no_plantao} aoMudar={(v) => set('abastecedor_reabre_no_plantao', v)} testid="cfg-reabre-plantao" />
-        <Liga rotulo="Abastecedor corrige os próprios lançamentos durante o plantão" dica={`Com o movimento aberto (ou reaberto), ele edita diesel, ARLA, roleta e odômetro e desfaz marcações de não abastecido que ele mesmo fez, sem o limite de ${c.janela_correcao_min} min. Depois das ${c.movimento_hora_fim}, só o administrador. Cada correção fica no histórico.`} valor={c.abastecedor_corrige_no_plantao} aoMudar={(v) => set('abastecedor_corrige_no_plantao', v)} testid="cfg-corrige-plantao" />
+        <Liga rotulo="Abastecedor pode reabrir o último movimento" dica="Para atualizar ou corrigir algo depois de fechar. Vale enquanto o próximo movimento não for aberto; depois, só o administrador reabre. O motivo fica na auditoria." valor={c.abastecedor_reabre_no_plantao} aoMudar={(v) => set('abastecedor_reabre_no_plantao', v)} testid="cfg-reabre-plantao" />
+        <Liga rotulo="Abastecedor corrige os próprios lançamentos enquanto o movimento estiver aberto" dica={`Edita diesel, ARLA, roleta, odômetro, foto e campos extras, e desfaz marcações de não abastecido que ele mesmo fez, sem o limite de ${c.janela_correcao_min} min. Com o movimento fechado, só reabrindo ou pelo administrador. Cada correção fica no histórico.`} valor={c.abastecedor_corrige_no_plantao} aoMudar={(v) => set('abastecedor_corrige_no_plantao', v)} testid="cfg-corrige-plantao" />
       </Grupo>
     </>
   );
@@ -490,7 +487,7 @@ function SecLimites({ c, set }: { c: Config; set: Setter }) {
   return (
     <>
       <Grupo titulo="Correções e conferência">
-        <Linha rotulo="Janela de correção do abastecedor" dica="Depois disso, só o admin corrige (0 = nunca) — salvo se 'corrige durante o plantão' estiver ligado em Movimento"><Numero valor={c.janela_correcao_min} min={0} max={240} aoMudar={(v) => set('janela_correcao_min', v)} sufixo="minutos" /></Linha>
+        <Linha rotulo="Janela de correção do abastecedor" dica="Depois disso, só o admin corrige (0 = nunca) — salvo se 'corrige enquanto o movimento estiver aberto' estiver ligado em Movimento"><Numero valor={c.janela_correcao_min} min={0} max={240} aoMudar={(v) => set('janela_correcao_min', v)} sufixo="minutos" /></Linha>
         <Linha rotulo="Salto máximo da roleta" dica="Acima disso, pede confirmação da leitura"><Numero valor={c.roleta_salto_max} min={1} max={1000000} aoMudar={(v) => set('roleta_salto_max', v)} sufixo="passageiros" /></Linha>
         <Linha rotulo="Diesel alto" dica="Avisa quando o volume passa deste % do tanque"><Numero valor={c.diesel_alto_pct} min={50} max={100} aoMudar={(v) => set('diesel_alto_pct', v)} sufixo="% do tanque" /></Linha>
       </Grupo>

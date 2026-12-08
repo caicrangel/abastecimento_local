@@ -15,7 +15,7 @@ import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
 import { usuarioDe } from '../plugins/auth';
-import { dataRefAgora, montarQuadro, movimentoAberto, resumoMovimento, ultimosAbastecimentos } from '../services/movimentos';
+import { estaAtrasado, HORAS_ATRASO, horasDoMovimento, montarQuadro, movimentoAberto, resumoMovimento, ultimosAbastecimentos } from '../services/movimentos';
 
 interface Alerta {
   nivel: 'critico' | 'atencao';
@@ -55,17 +55,16 @@ export async function dashboardRotas(app: FastifyInstance) {
     const mov = q.movimento
       ? await prisma.movimentos.findUnique({ where: { id: q.movimento } })
       : aberto ?? (await prisma.movimentos.findFirst({ orderBy: { data_referencia: 'desc' } }));
-    const dataRefHoje = await dataRefAgora();
     const alertas: Alerta[] = [];
 
     // ---- alertas gerais (não dependem do movimento)
-    if (aberto && isoData(aberto.data_referencia)! < dataRefHoje) {
+    if (aberto && estaAtrasado(aberto)) {
       const faltam = await prisma.movimento_veiculos.count({ where: { movimento_id: aberto.id, na_lista: true, situacao: 'PENDENTE' } });
       alertas.push({
         nivel: 'critico',
         tipo: 'ANTERIOR_ABERTO',
-        titulo: `Movimento de ${formatDataBR(isoData(aberto.data_referencia))} não foi fechado`,
-        detalhe: faltam ? `Faltam ${faltam} veículo(s) sem conferência. O próximo movimento não abre até resolver.` : 'Todos conferidos: falta só fechar.',
+        titulo: `Movimento de ${formatDataBR(isoData(aberto.data_referencia))} aberto há mais de ${HORAS_ATRASO} h`,
+        detalhe: faltam ? `Faltam ${faltam} veículo(s) sem conferência. O próximo movimento só abre depois de fechar este.` : 'Todos conferidos: falta só fechar.',
       });
     }
     const [veiculosAtivos, ultimos] = await Promise.all([prisma.veiculos.findMany({ where: { ativo: true } }), ultimosAbastecimentos()]);
@@ -151,11 +150,8 @@ export async function dashboardRotas(app: FastifyInstance) {
       comparacao = { movimentos: n, ...media };
     }
 
-    // ---- lançamentos por hora (18h → 05h)
-    const ini = Math.floor(minutosDoDia(cfg.movimento_hora_inicio) / 60);
-    const fim = Math.floor(minutosDoDia(cfg.movimento_hora_fim) / 60);
-    const horas: number[] = [];
-    for (let h = ini; h !== fim; h = (h + 1) % 24) horas.push(h);
+    // ---- lançamentos por hora (da abertura ao fechamento)
+    const horas = horasDoMovimento(mov);
     const contHora = new Map<number, number>();
     for (const a of abast) {
       const h = partesLocais(a.registrado_em, env.TZ).hora;
@@ -175,7 +171,7 @@ export async function dashboardRotas(app: FastifyInstance) {
     }
 
     return {
-      movimento: { ...resumo!, atrasado: mov.status === 'ABERTO' && dataRef < dataRefHoje },
+      movimento: { ...resumo!, atrasado: estaAtrasado(mov) },
       progresso: {
         total: resumo!.total,
         abastecidos: resumo!.abastecidos,
@@ -247,10 +243,7 @@ export async function dashboardRotas(app: FastifyInstance) {
     const previsao = mov.status === 'ABERTO' && ritmo > 0 && resumo.pendentes > 0 ? new Date(Date.now() + (resumo.pendentes / ritmo) * 3600_000) : null;
 
     // ---- por hora: equipe x eu
-    const ini = Math.floor(minutosDoDia(cfg.movimento_hora_inicio) / 60);
-    const fim = Math.floor(minutosDoDia(cfg.movimento_hora_fim) / 60);
-    const horas: number[] = [];
-    for (let h = ini; h !== fim; h = (h + 1) % 24) horas.push(h);
+    const horas = horasDoMovimento(mov);
     const tot = new Map<number, number>();
     const mm = new Map<number, number>();
     for (const a of abast) {
@@ -292,7 +285,7 @@ export async function dashboardRotas(app: FastifyInstance) {
     at.sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0));
 
     return {
-      movimento: { ...resumo, atrasado: mov.status === 'ABERTO' && isoData(mov.data_referencia)! < (await dataRefAgora()) },
+      movimento: { ...resumo, atrasado: estaAtrasado(mov) },
       progresso: {
         total: resumo.total,
         abastecidos: resumo.abastecidos,

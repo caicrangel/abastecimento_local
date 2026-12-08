@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDataBR, formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
+import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -76,7 +76,7 @@ export function Movimento() {
 
       {estado.data?.pode_abrir && (
         <div className="card card-pad flex flex-wrap items-center gap-3 border-2 border-accent">
-          <p className="flex-1 font-semibold">Sem movimento aberto para o plantão de {formatDataBR(estado.data.data_referencia_atual)}.</p>
+          <p className="flex-1 font-semibold">Nenhum movimento aberto. O de hoje ({formatDataBR(estado.data.data_referencia_atual)}) ainda não foi aberto.</p>
           <button className="btn btn-primary" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="admin-abrir">Abrir movimento de {formatDataBR(estado.data.data_referencia_atual)}</button>
         </div>
       )}
@@ -90,11 +90,11 @@ export function Movimento() {
               <p className="flex items-center gap-2 flex-wrap">
                 <span className="num text-3xl">{formatDataBR(m.data_referencia, true)}</span>
                 <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}</span>
-                {m.atrasado && <span className="pill pill-bad">atrasado</span>}
+                {m.atrasado && <span className="pill pill-bad" title="Aberto há mais de 24 h">aberto há mais de 24 h</span>}
               </p>
               <p className="text-sm text-muted mt-1">
-                Aberto por <b className="text-fg">{m.aberto_por_nome}</b> às {formatHoraBR(m.aberto_em)}
-                {m.fechado_em && <> · fechado por <b className="text-fg">{m.fechado_por_nome}</b> às {formatHoraBR(m.fechado_em)}</>}
+                Aberto por <b className="text-fg">{m.aberto_por_nome}</b> em {formatDataHoraBR(m.aberto_em)}
+                {m.fechado_em && <> · fechado por <b className="text-fg">{m.fechado_por_nome ?? 'sistema'}</b> em {formatDataHoraBR(m.fechado_em)}</>}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

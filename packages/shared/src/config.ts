@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { camposExtrasSchema } from './extras';
 
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
 const cor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use #RRGGBB');
 
 export const coluna_planilha = z.object({ campo: z.string(), titulo: z.string().min(1).max(80) });
@@ -39,14 +38,10 @@ export const aparenciaSchema = z.object({
 export type Aparencia = z.infer<typeof aparenciaSchema>;
 
 export const configSchema = z.object({
-  // ---- Movimento
-  movimento_hora_inicio: hhmm,
-  movimento_hora_fim: hhmm,
-  abertura_automatica: z.boolean(),
-  fechamento_automatico: z.boolean(),
-  /** abastecedor pode reabrir o movimento fechado enquanto o plantão dele não terminou */
+  // ---- Movimento (sem horário: abre quem chega, fecha quando a frota toda estiver conferida)
+  /** abastecedor pode reabrir o último movimento fechado enquanto o próximo não foi aberto */
   abastecedor_reabre_no_plantao: z.boolean(),
-  /** Durante o plantão em curso, o abastecedor corrige os próprios lançamentos sem limite de tempo. */
+  /** Com o movimento aberto, o abastecedor corrige os próprios lançamentos sem limite de tempo. */
   abastecedor_corrige_no_plantao: z.boolean(),
   // ---- Limites
   janela_correcao_min: z.number().int().min(0).max(240),
@@ -104,10 +99,6 @@ export const COLUNAS_R2: { campo: string; titulo: string }[] = [
 ];
 
 export const CONFIG_PADRAO: Config = {
-  movimento_hora_inicio: '18:00',
-  movimento_hora_fim: '06:00',
-  abertura_automatica: false,
-  fechamento_automatico: true,
   abastecedor_reabre_no_plantao: true,
   abastecedor_corrige_no_plantao: true,
   janela_correcao_min: 10,
@@ -170,8 +161,6 @@ export function mesclarConfig(base: Config, parcial: Partial<Config> & { aparenc
 /** Subconjunto que qualquer usuário logado recebe (o front precisa para funcionar). */
 export type ConfigPublica = Pick<
   Config,
-  | 'movimento_hora_inicio'
-  | 'movimento_hora_fim'
   | 'abastecedor_reabre_no_plantao'
   | 'abastecedor_corrige_no_plantao'
   | 'janela_correcao_min'
@@ -192,12 +181,12 @@ export type ConfigPublica = Pick<
 
 export function configPublica(c: Config): ConfigPublica {
   const {
-    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
+    abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   } = c;
   return {
-    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
+    abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   };

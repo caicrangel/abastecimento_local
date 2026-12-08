@@ -168,7 +168,7 @@ export function PainelAdmin() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold mr-auto">Painel{mov ? <> · <span className="num text-[1.2em]">{formatDataBR(mov.data_referencia)}</span></> : ''}</h1>
-        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}{mov.atrasado ? ' (atrasado)' : ''}</span>}
+        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}{mov.atrasado ? ' · há mais de 24 h' : ''}</span>}
         <select className="input !min-h-11 !w-auto" value={movSel} onChange={(e) => setParams(e.target.value ? { movimento: e.target.value } : {})} aria-label="Movimento">
           <option value="">Atual / último</option>
           {movs.data?.map((m) => (
@@ -178,7 +178,7 @@ export function PainelAdmin() {
       </div>
       {!mov && (
         <div className="card card-pad flex flex-wrap items-center gap-3">
-          <p className="font-semibold flex-1">Nenhum movimento ainda. O abastecedor de plantão abre o movimento ao entrar.</p>
+          <p className="font-semibold flex-1">Nenhum movimento ainda. O abastecedor abre o movimento ao chegar.</p>
           <Link to="/movimento" className="btn btn-primary">Ir para Movimento</Link>
         </div>
       )}

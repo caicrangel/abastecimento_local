@@ -39,7 +39,7 @@ export function Resumo() {
         <h1 className="text-2xl font-bold mr-auto">
           Resumo{mov ? <> · <span className="num text-[1.2em]">{formatDataBR(mov.data_referencia)}</span></> : ''}
         </h1>
-        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Em andamento' : 'Fechado'}{mov.atrasado ? ' (atrasado)' : ''}</span>}
+        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Em andamento' : 'Fechado'}{mov.atrasado ? ' · há mais de 24 h' : ''}</span>}
       </div>
 
       {!mov || !d.progresso || !d.eu ? (

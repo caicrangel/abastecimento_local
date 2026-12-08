@@ -3,7 +3,9 @@ import type { Prisma, veiculos } from '@prisma/client';
 import {
   calcularLeitura,
   calcularRotulos,
-  dataReferencia,
+  dataLocalISO,
+  partesLocais,
+  somarDias,
   formatDataBR,
   formatHoraBR,
   FLAGS,
@@ -20,19 +22,38 @@ import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
 export const fuso = () => env.TZ;
 
 /**
- * O abastecedor pode corrigir os próprios lançamentos/marcações fora da janela de minutos
- * enquanto o movimento é o do plantão em curso (e a opção está ligada).
+ * O abastecedor corrige os próprios lançamentos/marcações fora da janela de minutos
+ * enquanto o movimento estiver aberto (e a opção estiver ligada). Não depende de horário.
  */
-export async function noPlantaoAtual(dataReferencia: Date | string) {
+export async function noPlantaoAtual(m: { status: string }) {
   const cfg = await obterConfig();
-  if (!cfg.abastecedor_corrige_no_plantao) return false;
-  const d = typeof dataReferencia === 'string' ? dataReferencia : isoData(dataReferencia);
-  return d === (await dataRefAgora());
+  return cfg.abastecedor_corrige_no_plantao && m.status === 'ABERTO';
 }
 
-export async function dataRefAgora(agora = new Date()) {
-  const c = await obterConfig();
-  return dataReferencia(agora, c.movimento_hora_fim, fuso());
+/**
+ * Data de hoje no fuso da garagem. O movimento pertence ao dia em que foi ABERTO:
+ * aberto dia 07 às 17:00 e fechado dia 08 às 05:00 é o movimento de 07.
+ */
+export function hojeLocal(agora = new Date()) {
+  return dataLocalISO(agora, fuso());
+}
+
+/** Aberto há mais de 24 h: provavelmente esqueceram de fechar (só aviso; ele continua valendo). */
+export const HORAS_ATRASO = 24;
+export function estaAtrasado(m: { status: string; aberto_em: Date | string }, agora = new Date()) {
+  return m.status === 'ABERTO' && agora.getTime() - new Date(m.aberto_em).getTime() > HORAS_ATRASO * 3600_000;
+}
+
+/** Horas (no fuso local) da abertura até o fechamento/agora, para o gráfico de lançamentos por hora. */
+export function horasDoMovimento(m: { aberto_em: Date | string; fechado_em?: Date | string | null }, agora = new Date()) {
+  const ini = new Date(m.aberto_em).getTime();
+  const fim = Math.max(ini, (m.fechado_em ? new Date(m.fechado_em) : agora).getTime());
+  const horas: number[] = [];
+  for (let t = ini - (ini % 3600_000); t <= fim && horas.length < 24; t += 3600_000) {
+    const h = partesLocais(new Date(t), fuso()).hora;
+    if (!horas.includes(h)) horas.push(h);
+  }
+  return horas;
 }
 
 export async function movimentoAberto(tx: Tx = prisma) {
@@ -131,23 +152,20 @@ async function veiculosDaLista(tx: Tx) {
 }
 
 export async function abrirMovimento(usuarioId: string, agora = new Date()) {
-  const dataRef = await dataRefAgora(agora);
+  const dataRef = hojeLocal(agora);
   return prisma.$transaction(async (tx) => {
+    // o movimento aberto continua até alguém fechar (passa da meia-noite e de um operador para o outro)
     const aberto = await movimentoAberto(tx);
     if (aberto) {
       const d = isoData(aberto.data_referencia)!;
-      if (d === dataRef) throw erro(409, 'MOVIMENTO_JA_ABERTO', `O movimento de ${formatDataBR(d)} já está aberto.`, { movimento_id: aberto.id });
-      const faltam = await tx.movimento_veiculos.count({ where: { movimento_id: aberto.id, na_lista: true, situacao: 'PENDENTE' } });
-      throw erro(
-        409,
-        'ANTERIOR_ABERTO',
-        `O movimento de ${formatDataBR(d)} não foi fechado: faltam ${faltam}. Fale com o administrador`,
-        { movimento_id: aberto.id, data_referencia: d, faltam },
-      );
+      throw erro(409, 'MOVIMENTO_JA_ABERTO', `O movimento de ${formatDataBR(d)} está aberto: continue nele e feche quando todos estiverem conferidos.`, {
+        movimento_id: aberto.id,
+        data_referencia: d,
+      });
     }
     const existente = await tx.movimentos.findUnique({ where: { data_referencia: dataDB(dataRef) } });
     if (existente) {
-      throw erro(409, 'MOVIMENTO_JA_FECHADO', `O movimento de ${formatDataBR(dataRef)} já foi fechado. Para lançar algo, o administrador precisa reabrir.`, {
+      throw erro(409, 'MOVIMENTO_JA_FECHADO', `O movimento de ${formatDataBR(dataRef)} já foi aberto e fechado hoje. Para lançar algo nele, reabra-o.`, {
         movimento_id: existente.id,
       });
     }
@@ -210,15 +228,16 @@ export async function fecharMovimento(movimentoId: string, usuarioId: string | n
 
 export async function reabrirMovimento(movimentoId: string, usuarioId: string, justificativa: string, admin = true) {
   const cfg = await obterConfig();
-  const dataRef = await dataRefAgora();
   return prisma.$transaction(async (tx) => {
     const m = await tx.movimentos.findUnique({ where: { id: movimentoId } });
     if (!m) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
     if (m.status === 'ABERTO') throw erro(409, 'MOVIMENTO_JA_ABERTO', 'O movimento já está aberto.');
     if (!admin) {
       if (!cfg.abastecedor_reabre_no_plantao) throw erro(403, 'SEM_PERMISSAO', 'Só o administrador pode reabrir o movimento.');
-      if (isoData(m.data_referencia) !== dataRef)
-        throw erro(403, 'FORA_DO_PLANTAO', `O plantão de ${formatDataBR(isoData(m.data_referencia))} já terminou (${cfg.movimento_hora_fim}). Peça ao administrador para reabrir.`);
+      // o abastecedor reabre só o último movimento, enquanto o próximo não foi aberto
+      const depois = await tx.movimentos.findFirst({ where: { data_referencia: { gt: m.data_referencia } }, select: { data_referencia: true } });
+      if (depois)
+        throw erro(403, 'FORA_DO_PLANTAO', `O movimento de ${formatDataBR(isoData(depois.data_referencia))} já foi aberto depois deste. Peça ao administrador para reabrir o de ${formatDataBR(isoData(m.data_referencia))}.`);
     }
     const outro = await movimentoAberto(tx);
     if (outro) throw erro(409, 'ANTERIOR_ABERTO', `Feche o movimento de ${formatDataBR(isoData(outro.data_referencia))} antes de reabrir outro.`);
@@ -319,7 +338,7 @@ export async function desfazerMarcacao(movimentoId: string, veiculoId: string, u
     if (usuario.perfil !== 'ADMIN') {
       if (linha.ciencia_por !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode desfazer as suas marcações.');
       const min = (Date.now() - (linha.ciencia_em?.getTime() ?? 0)) / 60_000;
-      if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(m.data_referencia))) {
+      if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(m))) {
         throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min. Peça ao administrador.`);
       }
     }
@@ -583,15 +602,18 @@ export async function resumoMovimento(m: { id: string } | null) {
 
 /** Estado da tela T09: aberto, fechado ou sem movimento. */
 export async function estadoAtual(usuarioId: string | null) {
-  const dataRef = await dataRefAgora();
+  const dataRef = hojeLocal();
   const aberto = await movimentoAberto();
-  const doDia = aberto ?? (await prisma.movimentos.findUnique({ where: { data_referencia: dataDB(dataRef) } }));
+  const maisRecente = aberto ? null : await prisma.movimentos.findFirst({ orderBy: { data_referencia: 'desc' } });
+  // aberto: é ele. Sem aberto: o de hoje (já fechado) fica na tela; se o de hoje ainda não existe, a tela é "abrir"
+  const doDia = aberto ?? (maisRecente && isoData(maisRecente.data_referencia) === dataRef ? maisRecente : null);
   const movimento = await resumoMovimento(doDia);
   const ultimoAnterior = await prisma.movimentos.findFirst({
-    where: { data_referencia: { lt: dataDB(movimento?.data_referencia ?? dataRef) } },
+    where: { data_referencia: { lt: dataDB(movimento?.data_referencia ?? somarDias(dataRef, 1)) } },
     orderBy: { data_referencia: 'desc' },
   });
   const ultimo = await resumoMovimento(ultimoAnterior);
+  const cfgReabre = (await obterConfig()).abastecedor_reabre_no_plantao;
   let quadro = null;
   if (movimento) quadro = await montarQuadro(movimento.id, usuarioId);
   else {
@@ -621,13 +643,15 @@ export async function estadoAtual(usuarioId: string | null) {
   return {
     agora: new Date(),
     data_referencia_atual: dataRef,
-    movimento: movimento ? { ...movimento, atrasado: movimento.status === 'ABERTO' && movimento.data_referencia < dataRef } : null,
+    movimento: movimento ? { ...movimento, atrasado: estaAtrasado(movimento) } : null,
+    // pode abrir o de hoje se nenhum estiver aberto e o de hoje ainda não existir
     pode_abrir: !aberto && !movimento,
-    // abastecedor reabre só o movimento do plantão em curso (o admin reabre qualquer um, em Movimento)
-    // o abastecedor corrige/desfaz os próprios registros sem limite de minutos enquanto durar o plantão
-    corrige_no_plantao: !!movimento && movimento.status === 'ABERTO' && movimento.data_referencia === dataRef && (await obterConfig()).abastecedor_corrige_no_plantao,
-    pode_reabrir:
-      !!movimento && movimento.status === 'FECHADO' && !aberto && movimento.data_referencia === dataRef && (await obterConfig()).abastecedor_reabre_no_plantao,
+    // o abastecedor corrige/desfaz os próprios registros sem limite de minutos enquanto o movimento estiver aberto
+    corrige_no_plantao: !!movimento && movimento.status === 'ABERTO' && (await obterConfig()).abastecedor_corrige_no_plantao,
+    // e reabre o último movimento fechado enquanto o próximo não foi aberto (o admin reabre qualquer um, em Movimento)
+    pode_reabrir: !aberto && cfgReabre && (movimento ? movimento.status === 'FECHADO' : !!maisRecente),
+    /** o movimento que o abastecedor pode reabrir (o último), quando a tela é "abrir o de hoje" */
+    reabrivel: !aberto && !movimento && maisRecente && cfgReabre ? { id: maisRecente.id, data_referencia: isoData(maisRecente.data_referencia)! } : null,
     ultimo,
     quadro,
     hora_texto: formatHoraBR(new Date(), fuso()),

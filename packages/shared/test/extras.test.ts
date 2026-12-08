@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { camposExtrasSchema, formatarExtra, idCampoExtra, validarExtras, type CampoExtra } from '../src';
 
-const base = { obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', opcoes: [], min: null, max: null } as const;
+const base: Omit<CampoExtra, 'id' | 'rotulo' | 'tipo'> = { obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', opcoes: [], min: null, max: null };
 const campos: CampoExtra[] = [
   { ...base, id: 'km_extra', rotulo: 'Km', tipo: 'inteiro', obrigatorio: true, min: 0, max: 999999 },
   { ...base, id: 'lacre', rotulo: 'Lacre ok', tipo: 'sim_nao' },

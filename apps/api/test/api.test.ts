@@ -4,7 +4,6 @@ import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
 import { criarUsuario, criarVeiculos, entrar, fotoJpeg, lancar, limparBanco, multipart, novoApp, prisma } from './helpers';
 import { abrirMovimento } from '../src/services/movimentos';
-import { jobFechamento } from '../src/jobs';
 import { dataDB } from '../src/lib/util';
 
 let app: FastifyInstance;
@@ -161,11 +160,11 @@ describe('movimento e lançamento', () => {
     expect((await post('/api/movimentos/abrir', joana)).json().erro).toBe('MOVIMENTO_JA_ABERTO');
   });
 
-  it('lançamento às 01:30 cai no movimento do dia anterior', async () => {
+  it('o movimento pertence ao dia em que foi aberto (sem horário)', async () => {
     await criarVeiculos(1);
     const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
-    const m = await abrirMovimento(u.id, new Date('2026-12-09T01:30:00-03:00'));
-    expect(m.data_referencia.toISOString().slice(0, 10)).toBe('2026-12-08');
+    const m = await abrirMovimento(u.id, new Date('2026-12-07T17:00:00-03:00'));
+    expect(m.data_referencia.toISOString().slice(0, 10)).toBe('2026-12-07');
   });
 
   it('lança, idempotência e conflito entre dois aparelhos', async () => {
@@ -340,19 +339,36 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     expect((await post(`/api/movimentos/${m.id}/reabrir`, admin, { justificativa: 'Faltou lançar o 30102' })).statusCode).toBe(200);
   });
 
-  it('movimento atrasado: ANTERIOR_ABERTO e fechamento automático', async () => {
+  it('passa da meia-noite e de um operador para o outro: só fecha com tudo conferido; depois abre o de hoje', async () => {
     const [v] = await criarVeiculos(1);
     const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
-    const ontem = await prisma.movimentos.create({ data: { data_referencia: dataDB('2026-01-05'), status: 'ABERTO', aberto_em: new Date('2026-01-05T21:00:00Z'), aberto_por: u.id } });
-    await prisma.movimento_veiculos.create({ data: { movimento_id: ontem.id, veiculo_id: v.id, situacao: 'PENDENTE' } });
-    const r = await post('/api/movimentos/abrir', marcos);
-    expect(r.json().erro).toBe('ANTERIOR_ABERTO');
-    expect(r.json().mensagem).toBe('O movimento de 05/01 não foi fechado: faltam 1. Fale com o administrador');
-    const log = app.log;
-    expect(await jobFechamento(log)).toBe('PENDENTES_SEM_CONFERENCIA');
-    await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 });
-    expect(await jobFechamento(log)).toBe('FECHADO');
-    expect((await prisma.movimentos.findUniqueOrThrow({ where: { id: ontem.id } })).fechado_automaticamente).toBe(true);
+    // marcos abriu no dia 05/01 às 17:00 e não fechou
+    const ontem = await abrirMovimento(u.id, new Date('2026-01-05T17:00:00-03:00'));
+    // joana chega: não abre outro, continua no mesmo
+    const r = await post('/api/movimentos/abrir', joana);
+    expect(r.json().erro).toBe('MOVIMENTO_JA_ABERTO');
+    expect(r.json().data_referencia).toBe('2026-01-05');
+    const e1 = (await get('/api/movimentos/atual', joana)).json();
+    expect(e1.movimento).toMatchObject({ id: ontem.id, data_referencia: '2026-01-05', status: 'ABERTO', atrasado: true });
+    expect(e1.pode_abrir).toBe(false);
+    // não fecha sozinho nem com pendentes
+    expect((await post(`/api/movimentos/${ontem.id}/fechar`, joana)).json().erro).toBe('PENDENTES_SEM_CONFERENCIA');
+    const l = await lancar(app, joana, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    expect(l.json().movimento_id).toBe(ontem.id);
+    expect((await post(`/api/movimentos/${ontem.id}/fechar`, joana)).statusCode).toBe(200);
+    // fechado: a tela passa a ser "abrir o de hoje", com o anterior ainda reabrível
+    const e2 = (await get('/api/movimentos/atual', joana)).json();
+    expect(e2.movimento).toBeNull();
+    expect(e2.pode_abrir).toBe(true);
+    expect(e2.reabrivel).toMatchObject({ id: ontem.id, data_referencia: '2026-01-05' });
+    expect(e2.ultimo.id).toBe(ontem.id);
+    const hoje = await abrir(joana);
+    expect((await get('/api/movimentos/atual', joana)).json().movimento.id).toBe(hoje.id);
+    // aberto o próximo, o anterior só o admin reabre
+    await post(`/api/movimentos/${hoje.id}/fechar`, joana, {});
+    await prisma.movimento_veiculos.updateMany({ where: { movimento_id: hoje.id }, data: { situacao: 'ABASTECIDO' } });
+    await post(`/api/movimentos/${hoje.id}/fechar`, joana);
+    expect((await post(`/api/movimentos/${ontem.id}/reabrir`, marcos, { justificativa: 'corrigir' })).json().erro).toBe('FORA_DO_PLANTAO');
   });
 });
 

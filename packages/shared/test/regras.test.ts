@@ -3,12 +3,11 @@ import {
   calcularLeitura,
   calcularRotulos,
   contarMovimentosEntre,
-  dataReferencia,
+  dataLocalISO,
   diasSemAbastecer,
   movimentosSeguidosSemAbastecer,
   parseDecimalBR,
   situacaoAT,
-  turnoEncerrado,
   validarVolumes,
   verificarFechamento,
   type ItemConferencia,
@@ -17,24 +16,14 @@ import {
 // Horário de Brasília = UTC-3 (sem horário de verão desde 2019)
 const sp = (iso: string) => new Date(`${iso}-03:00`);
 
-describe('data de referência (RN-01)', () => {
+describe('data do movimento = dia local da abertura', () => {
   it.each([
-    ['2026-12-08T17:59', '2026-12-08'],
-    ['2026-12-08T18:00', '2026-12-08'],
-    ['2026-12-08T23:59', '2026-12-08'],
-    ['2026-12-09T00:00', '2026-12-08'],
-    ['2026-12-09T01:30', '2026-12-08'],
-    ['2026-12-09T05:59', '2026-12-08'],
-    ['2026-12-09T06:00', '2026-12-09'],
+    ['2026-12-07T17:00', '2026-12-07'],
+    ['2026-12-07T23:59', '2026-12-07'],
+    ['2026-12-08T00:30', '2026-12-08'],
+    ['2027-01-01T02:00', '2027-01-01'],
   ])('%s → %s', (hora, esperado) => {
-    expect(dataReferencia(sp(hora))).toBe(esperado);
-  });
-  it('vira o mês e o ano', () => {
-    expect(dataReferencia(sp('2027-01-01T02:00'))).toBe('2026-12-31');
-  });
-  it('turno encerrado só depois das 06:00 do dia seguinte', () => {
-    expect(turnoEncerrado('2026-12-08', sp('2026-12-09T05:59'))).toBe(false);
-    expect(turnoEncerrado('2026-12-08', sp('2026-12-09T06:00'))).toBe(true);
+    expect(dataLocalISO(sp(hora))).toBe(esperado);
   });
 });
 

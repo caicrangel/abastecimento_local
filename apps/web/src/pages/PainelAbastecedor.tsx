@@ -76,7 +76,7 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
     <div className="flex flex-col gap-5">
       <div>
         <p className="text-muted font-semibold uppercase tracking-wide text-sm">Sem movimento aberto</p>
-        <h1 className="text-3xl font-bold">Plantão de <span className="num text-[1.2em]">{data}</span></h1>
+        <h1 className="text-3xl font-bold">Movimento de <span className="num text-[1.2em]">{data}</span></h1>
       </div>
       {erro && (
         <div className="card card-pad border-bad border-2 flex gap-3 items-start" role="alert" data-testid="erro-abrir">
@@ -87,6 +87,12 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
       <button className="btn btn-primary btn-lg btn-block !min-h-[72px] !text-xl" onClick={() => { setErro(null); setConfirmar(true); }} data-testid="btn-abrir">
         Abrir movimento de {data}
       </button>
+      {e.reabrivel && (
+        <div className="flex flex-wrap items-center gap-3 -mt-2" data-testid="reabrir-anterior">
+          <p className="text-sm text-muted flex-1 min-w-56">Precisa corrigir o movimento de {formatDataBR(e.reabrivel.data_referencia)}? Dá para reabrir enquanto o de hoje não for aberto.</p>
+          <ReabrirNoPlantao movimentoId={e.reabrivel.id} data={e.reabrivel.data_referencia} />
+        </div>
+      )}
       <div className="grid gap-4 desk:grid-cols-[1fr_320px]">
         <div className="card card-pad">
           <p className="font-semibold mb-3">{n} veículos entram no movimento</p>
@@ -95,7 +101,7 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
         <ResumoUltimo u={e.ultimo} />
       </div>
       <Sheet aberto={confirmar} aoFechar={() => setConfirmar(false)} titulo={`Abrir o movimento de ${data}?`} id="confirma-abrir">
-        <p className="mb-4">Os <b>{n}</b> veículos da lista diária entram como pendentes. Você passa a comandar a noite: lançar ou marcar cada um e, no fim, fechar o movimento.</p>
+        <p className="mb-4">Os <b>{n}</b> veículos da lista diária entram como pendentes (cinza). O movimento fica aberto até ser fechado — mesmo depois da meia-noite ou na troca de operador — e só fecha quando todos estiverem abastecidos ou marcados como não abastecidos, com a roleta anotada.</p>
         <div className="flex gap-2">
           <button className="btn btn-ghost" onClick={() => setConfirmar(false)}>Cancelar</button>
           <button className="btn btn-primary flex-1" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="confirmar-abrir">Abrir movimento</button>
@@ -166,9 +172,9 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
   return (
     <div className="flex flex-col gap-4">
       {mov.atrasado && aberto && (
-        <div className="card card-pad border-2 border-warn flex gap-3" role="alert">
+        <div className="card card-pad border-2 border-warn flex gap-3" role="alert" data-testid="aviso-atrasado">
           <IcAlerta className="text-warn shrink-0" />
-          <p className="font-semibold">Este é o movimento de {formatDataBR(mov.data_referencia)}, que ainda não foi fechado. Confira os que faltam e feche-o para abrir o próximo.</p>
+          <p className="font-semibold">Este é o movimento de {formatDataBR(mov.data_referencia)}, aberto às {formatHoraBR(mov.aberto_em)} e ainda não fechado. Confira os que faltam e feche-o para abrir o próximo.</p>
         </div>
       )}
       <section className="flex flex-col gap-2">
@@ -189,9 +195,9 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-muted flex-1 min-w-56" data-testid="movimento-fechado">
               Movimento fechado {mov.fechado_por_nome ? `por ${mov.fechado_por_nome}` : ''} {mov.fechado_em ? `às ${formatHoraBR(mov.fechado_em)}` : ''}.{' '}
-              {e.pode_reabrir ? `Ainda no plantão: dá para reabrir até ${config.movimento_hora_fim} para atualizar ou corrigir.` : 'Quadro final do dia (só leitura).'}
+              {e.pode_reabrir ? 'Dá para reabrir para atualizar ou corrigir enquanto o próximo movimento não for aberto.' : 'Quadro final do dia (só leitura).'}
             </p>
-            {e.pode_reabrir && <ReabrirNoPlantao movimentoId={mov.id} data={mov.data_referencia} ate={config.movimento_hora_fim} />}
+            {e.pode_reabrir && <ReabrirNoPlantao movimentoId={mov.id} data={mov.data_referencia} />}
           </div>
         )}
       </section>
@@ -331,8 +337,8 @@ export function FecharMovimento({ e, aoFechar, aoAbrirVeiculo, aoConcluir }: { e
   );
 }
 
-/** Abastecedor reabre o movimento do plantão em curso (Configurações > Movimento > Permissões). */
-function ReabrirNoPlantao({ movimentoId, data, ate }: { movimentoId: string; data: string; ate: string }) {
+/** Abastecedor reabre o último movimento enquanto o próximo não foi aberto (Configurações > Movimento > Permissões). */
+function ReabrirNoPlantao({ movimentoId, data }: { movimentoId: string; data: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [aberto, setAberto] = useState(false);
@@ -353,7 +359,7 @@ function ReabrirNoPlantao({ movimentoId, data, ate }: { movimentoId: string; dat
       <button className="btn btn-soft" onClick={() => setAberto(true)} data-testid="btn-reabrir-plantao"><IcDesfazer tamanho={18} /> Reabrir movimento</button>
       <Sheet aberto={aberto} aoFechar={() => setAberto(false)} titulo={`Reabrir o movimento de ${formatDataBR(data)}?`} id="reabrir-plantao">
         <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); if (motivo.trim().length >= 3) m.mutate(); }}>
-          <p className="text-sm text-muted">O movimento volta a ficar aberto para lançar, corrigir ou desfazer marcações. Feche de novo quando terminar (até {ate}, ou o fechamento automático fecha se estiver tudo conferido).</p>
+          <p className="text-sm text-muted">O movimento volta a ficar aberto para lançar, corrigir ou desfazer marcações. Feche de novo quando terminar.</p>
           <label className="campo-label" htmlFor="motivo-reabrir">Motivo</label>
           <div className="flex flex-wrap gap-2">
             {sugestoes.map((t) => <button key={t} type="button" className="chip" aria-pressed={motivo === t} onClick={() => setMotivo(t)}>{t}</button>)}

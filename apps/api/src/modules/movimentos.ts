@@ -17,7 +17,7 @@ import {
   reabrirMovimento,
   resumoMovimento,
   ultimasLeituras,
-  dataRefAgora,
+  estaAtrasado,
 } from '../services/movimentos';
 import { ordenarNumero } from '../lib/util';
 
@@ -43,7 +43,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     const r = await resumoMovimento({ id: req.params.id });
     if (!r) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
     const quadro = await montarQuadro(r.id, usuarioDe(req).id);
-    return { movimento: { ...r, atrasado: r.status === 'ABERTO' && r.data_referencia < (await dataRefAgora()) }, quadro };
+    return { movimento: { ...r, atrasado: estaAtrasado(r) }, quadro };
   });
 
   app.post('/api/movimentos/abrir', async (req, reply) => {
@@ -56,7 +56,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     return resumoMovimento(m);
   });
 
-  // admin reabre qualquer movimento; abastecedor só o do plantão em curso (se a opção estiver ligada)
+  // admin reabre qualquer movimento; abastecedor só o último, enquanto o próximo não foi aberto (se a opção estiver ligada)
   app.post<{ Params: { id: string } }>('/api/movimentos/:id/reabrir', async (req) => {
     const { justificativa } = justificativaSchema.parse(req.body);
     const u = usuarioDe(req);
