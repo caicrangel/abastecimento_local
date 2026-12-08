@@ -14,6 +14,7 @@ test('campo extra criado pelo admin aparece no lançamento, é obrigatório e sa
     await expect(bloco).toBeVisible();
     await bloco.getByTestId('cfg-extra-tipo').selectOption('sim_nao');
     await bloco.getByTestId('cfg-extra-obrigatorio').check();
+    await admin.getByTestId('fechar-campo').click();
     await admin.getByTestId('salvar-config').click();
     await expect(admin.getByTestId('salvar-config')).toBeDisabled();
 

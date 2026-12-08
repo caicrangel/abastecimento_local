@@ -4,6 +4,8 @@ export interface EntradaVolumes {
   diesel: number | null;
   arla: number | null;
   usaArla: boolean;
+  /** ARLA pedido mas opcional (vazio vale). Padrão: obrigatório. */
+  arlaOpcional?: boolean;
   tanqueDiesel: number;
   tanqueArla: number | null;
   dieselAltoPct: number; // padrão 95
@@ -31,7 +33,9 @@ export function validarVolumes(e: EntradaVolumes): ResultadoVolumes {
     flags.push(FLAGS.DIESEL_ALTO);
   }
   if (e.usaArla) {
-    if (e.arla === null || !Number.isFinite(e.arla)) {
+    if ((e.arla === null || !Number.isFinite(e.arla)) && e.arlaOpcional) {
+      // vazio permitido
+    } else if (e.arla === null || !Number.isFinite(e.arla)) {
       erros.arla = 'Informe o ARLA (L). Zero é válido.';
     } else if (e.arla < 0) {
       erros.arla = 'ARLA não pode ser negativo.';

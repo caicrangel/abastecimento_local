@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  calcularRotulos, formatDataHoraBR, formatInteiro, idCampoExtra, TIPO_CAMPO_EXTRA_LABEL, TIPO_LABEL, TIPOS_CAMPO_EXTRA,
-  type Aparencia, type CampoExtra, type Config, type TipoCampoExtra, type TipoVeiculo,
+  calcularRotulos, formatDataHoraBR, formatInteiro, TIPO_LABEL,
+  type Aparencia, type Config, type TipoVeiculo,
 } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { preferencias, type FonteAparelho, type TemaAparelho } from '../lib/tema';
 import type { ItemQuadro } from '../lib/tipos';
 import { CabecalhoPagina } from '../components/Pagina';
+import { SecLancamento } from './ConfigLancamento';
 import { Quadro } from '../components/Quadro';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
@@ -22,8 +23,8 @@ type Sec = { rota: string; titulo: string; chaves: (keyof Config)[]; desc?: stri
 const SECOES: Sec[] = [
   { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'], desc: 'Nome, cores, tema e painel' },
   { rota: 'movimento', titulo: 'Movimento', chaves: ['abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'], desc: 'Reabrir e corrigir no plantão' },
-  { rota: 'lancamento', titulo: 'Lançamento', chaves: ['atalhos_arla', 'pedir_km', 'exigir_foto', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s', 'motivos_roleta_nao_lida', 'campos_extras'], desc: 'Foto, atalhos e campos extras' },
-  { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'roleta_salto_max', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'], desc: 'Janelas, saltos e alertas de AT' },
+  { rota: 'lancamento', titulo: 'Lançamento', chaves: ['campos_sistema', 'ordem_campos', 'campos_extras', 'atalhos_arla', 'motivos_roleta_nao_lida', 'roleta_salto_max', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s'], desc: 'Campos pedidos ao abastecer' },
+  { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'], desc: 'Janelas, saltos e alertas de AT' },
   { rota: 'motivos', titulo: 'Motivos de não abastecimento', chaves: [], desc: 'Lista usada ao marcar não abastecido' },
   { rota: 'tipos', titulo: 'Tipos de veículo', chaves: ['tipos_padrao'], desc: 'Padrões por ônibus, apoio e máquina' },
   { rota: 'relatorios', titulo: 'Relatórios', chaves: ['r2_layout_planilha'], desc: 'Colunas da planilha R2' },
@@ -70,7 +71,7 @@ export function Configuracoes() {
 
 // ---------------------------------------------------------------- editor genérico com barra de salvar
 
-type Setter = <K extends keyof Config>(k: K, v: Config[K]) => void;
+export type Setter = <K extends keyof Config>(k: K, v: Config[K]) => void;
 
 function Editor({ dados, sec, render }: { dados: RespConfig; sec: Sec; render: (c: Config, set: Setter) => ReactNode }) {
   const qc = useQueryClient();
@@ -123,7 +124,7 @@ function Editor({ dados, sec, render }: { dados: RespConfig; sec: Sec; render: (
 
 // ---------------------------------------------------------------- blocos de formulário
 
-function Grupo({ titulo, dica, children }: { titulo: string; dica?: ReactNode; children: ReactNode }) {
+export function Grupo({ titulo, dica, children }: { titulo: string; dica?: ReactNode; children: ReactNode }) {
   return (
     <section className="card card-pad flex flex-col gap-4">
       <div>
@@ -135,7 +136,7 @@ function Grupo({ titulo, dica, children }: { titulo: string; dica?: ReactNode; c
   );
 }
 
-function Linha({ rotulo, dica, children }: { rotulo: string; dica?: ReactNode; children: ReactNode }) {
+export function Linha({ rotulo, dica, children }: { rotulo: string; dica?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col tab:flex-row tab:items-center gap-1.5 tab:gap-4">
       <div className="tab:w-64 shrink-0">
@@ -147,7 +148,7 @@ function Linha({ rotulo, dica, children }: { rotulo: string; dica?: ReactNode; c
   );
 }
 
-function Opcoes<T extends string | number>({ valor, opcoes, aoMudar, nome }: { valor: T; opcoes: [T, string][]; aoMudar: (v: T) => void; nome?: string }) {
+export function Opcoes<T extends string | number>({ valor, opcoes, aoMudar, nome }: { valor: T; opcoes: [T, string][]; aoMudar: (v: T) => void; nome?: string }) {
   return (
     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={nome}>
       {opcoes.map(([v, r]) => (
@@ -157,7 +158,7 @@ function Opcoes<T extends string | number>({ valor, opcoes, aoMudar, nome }: { v
   );
 }
 
-function Liga({ rotulo, dica, valor, aoMudar, testid }: { rotulo: string; dica?: string; valor: boolean; aoMudar: (v: boolean) => void; testid?: string }) {
+export function Liga({ rotulo, dica, valor, aoMudar, testid }: { rotulo: string; dica?: string; valor: boolean; aoMudar: (v: boolean) => void; testid?: string }) {
   return (
     <label className="check">
       <input type="checkbox" checked={valor} onChange={(e) => aoMudar(e.target.checked)} data-testid={testid} />
@@ -166,7 +167,7 @@ function Liga({ rotulo, dica, valor, aoMudar, testid }: { rotulo: string; dica?:
   );
 }
 
-function Numero({ valor, aoMudar, min, max, passo = 1, sufixo, id }: { valor: number; aoMudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; id?: string }) {
+export function Numero({ valor, aoMudar, min, max, passo = 1, sufixo, id }: { valor: number; aoMudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; id?: string }) {
   const [txt, setTxt] = useState(String(valor).replace('.', ','));
   useEffect(() => setTxt(String(valor).replace('.', ',')), [valor]);
   const n = Number(txt.replace(',', '.'));
@@ -202,7 +203,7 @@ function Cor({ valor, aoMudar, sugestoes }: { valor: string; aoMudar: (v: string
 }
 
 /** Lista editável de textos ou números (com reordenação). */
-function ListaEditavel<T extends string | number>({ itens, aoMudar, tipo, max, placeholder, testid }: { itens: T[]; aoMudar: (v: T[]) => void; tipo: 'texto' | 'numero'; max: number; placeholder: string; testid?: string }) {
+export function ListaEditavel<T extends string | number>({ itens, aoMudar, tipo, max, placeholder, testid }: { itens: T[]; aoMudar: (v: T[]) => void; tipo: 'texto' | 'numero'; max: number; placeholder: string; testid?: string }) {
   const [novo, setNovo] = useState('');
   const mover = (i: number, d: -1 | 1) => {
     const a = [...itens];
@@ -359,132 +360,6 @@ function SecMovimento({ c, set }: { c: Config; set: Setter }) {
 
 // ---------------------------------------------------------------- LANÇAMENTO
 
-function SecLancamento({ c, set }: { c: Config; set: Setter }) {
-  return (
-    <>
-      <Grupo titulo="Tela de lançamento">
-        <Liga rotulo="Exigir foto da bomba" dica="Sem foto, o abastecedor não consegue salvar" valor={c.exigir_foto} aoMudar={(v) => set('exigir_foto', v)} testid="cfg-exigir-foto" />
-        <Liga rotulo="Pedir odômetro (km)" valor={c.pedir_km} aoMudar={(v) => set('pedir_km', v)} />
-        <Liga rotulo="Confirmar antes de salvar" dica="Mostra um resumo grande para conferência" valor={c.confirmar_antes_de_salvar} aoMudar={(v) => set('confirmar_antes_de_salvar', v)} />
-        <Liga rotulo="Fila sem internet" dica="Guarda no aparelho e envia quando a rede voltar" valor={c.fila_offline} aoMudar={(v) => set('fila_offline', v)} />
-        <Linha rotulo="Atualizar o quadro a cada"><Numero valor={c.intervalo_atualizacao_s} min={3} max={120} aoMudar={(v) => set('intervalo_atualizacao_s', v)} sufixo="segundos" /></Linha>
-      </Grupo>
-      <Grupo titulo="Atalhos de ARLA" dica="Botões de litros rápidos no campo ARLA (até 8)">
-        <ListaEditavel tipo="numero" itens={c.atalhos_arla} max={8} placeholder="Litros (ex.: 15)" aoMudar={(v) => set('atalhos_arla', v)} testid="atalhos-arla" />
-      </Grupo>
-      <Grupo titulo="Motivos de roleta não lida" dica="Opções quando o abastecedor não consegue ler a catraca">
-        <ListaEditavel tipo="texto" itens={c.motivos_roleta_nao_lida} max={20} placeholder="Novo motivo" aoMudar={(v) => set('motivos_roleta_nao_lida', v)} testid="motivos-roleta" />
-      </Grupo>
-      <Grupo
-        titulo="Campos extras do lançamento"
-        dica="Além de roleta, foto, ARLA e diesel, peça o que precisar (ex.: nível do óleo, pneu calibrado, lacre da bomba). Ao salvar, o campo aparece no celular do abastecedor em poucos segundos, depois do diesel. Os valores entram no detalhe do lançamento e no relatório R2."
-      >
-        <EditorCamposExtras campos={c.campos_extras} aoMudar={(v) => set('campos_extras', v)} />
-      </Grupo>
-    </>
-  );
-}
-
-const NOVO_CAMPO = (id: string): CampoExtra => ({ id, rotulo: '', tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', opcoes: [], min: null, max: null });
-
-function EditorCamposExtras({ campos, aoMudar }: { campos: CampoExtra[]; aoMudar: (v: CampoExtra[]) => void }) {
-  const [novo, setNovo] = useState('');
-  const mudar = (i: number, p: Partial<CampoExtra>) => aoMudar(campos.map((c, j) => (j === i ? { ...c, ...p } : c)));
-  const mover = (i: number, d: -1 | 1) => {
-    const a = [...campos];
-    [a[i], a[i + d]] = [a[i + d], a[i]];
-    aoMudar(a);
-  };
-  const adicionar = () => {
-    const r = novo.trim();
-    if (!r) return;
-    aoMudar([...campos, { ...NOVO_CAMPO(idCampoExtra(r, campos.map((c) => c.id))), rotulo: r }]);
-    setNovo('');
-  };
-  const numero = (t: string) => (t.trim() === '' ? null : Number(t.replace(',', '.')));
-  return (
-    <div className="flex flex-col gap-3" data-testid="campos-extras">
-      {!campos.length && <p className="text-sm text-muted">Nenhum campo extra. O lançamento pede só o padrão.</p>}
-      {campos.map((c, i) => (
-        <fieldset key={c.id} className={`border border-line rounded-[var(--r-sm)] p-3 flex flex-col gap-3 ${c.ativo ? '' : 'opacity-70'}`} data-testid={`cfg-extra-${c.id}`}>
-          <div className="flex items-center gap-1">
-            <input className="input flex-1 font-semibold" value={c.rotulo} maxLength={60} placeholder="Nome do campo" onChange={(e) => mudar(i, { rotulo: e.target.value })} aria-label="Nome do campo" />
-            <button type="button" className="btn btn-ghost btn-sm !px-2" disabled={i === 0} onClick={() => mover(i, -1)} aria-label="Subir"><IcSubir tamanho={18} /></button>
-            <button type="button" className="btn btn-ghost btn-sm !px-2" disabled={i === campos.length - 1} onClick={() => mover(i, 1)} aria-label="Descer"><IcDescer tamanho={18} /></button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm !px-2 text-bad"
-              onClick={() => { if (confirm(`Remover "${c.rotulo}"? Os valores já lançados continuam gravados, mas deixam de aparecer com este nome. Para só parar de pedir, desligue "Ativo".`)) aoMudar(campos.filter((_, j) => j !== i)); }}
-              aria-label={`Remover ${c.rotulo}`}
-            ><IcLixo tamanho={18} /></button>
-          </div>
-          <div className="grid gap-3 tab:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm font-semibold">Tipo de resposta
-              <select className="input" value={c.tipo} onChange={(e) => mudar(i, { tipo: e.target.value as TipoCampoExtra })} data-testid="cfg-extra-tipo">
-                {TIPOS_CAMPO_EXTRA.map((t) => <option key={t} value={t}>{TIPO_CAMPO_EXTRA_LABEL[t]}</option>)}
-              </select>
-            </label>
-            {(c.tipo === 'inteiro' || c.tipo === 'decimal') && (
-              <label className="flex flex-col gap-1 text-sm font-semibold">Unidade <span className="font-normal text-muted text-xs">(ex.: L, km, %)</span>
-                <input className="input" value={c.unidade} maxLength={12} onChange={(e) => mudar(i, { unidade: e.target.value })} />
-              </label>
-            )}
-          </div>
-          {(c.tipo === 'inteiro' || c.tipo === 'decimal') && (
-            <div className="flex gap-3">
-              <label className="flex flex-col gap-1 text-sm font-semibold flex-1">Mínimo
-                <input className="input" inputMode="decimal" defaultValue={c.min ?? ''} placeholder="sem limite" onBlur={(e) => mudar(i, { min: numero(e.target.value) })} />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-semibold flex-1">Máximo
-                <input className="input" inputMode="decimal" defaultValue={c.max ?? ''} placeholder="sem limite" onBlur={(e) => mudar(i, { max: numero(e.target.value) })} />
-              </label>
-            </div>
-          )}
-          {c.tipo === 'opcoes' && (
-            <div>
-              <p className="text-sm font-semibold mb-1">Opções <span className="font-normal text-muted">(mínimo 2)</span></p>
-              <ListaEditavel tipo="texto" itens={c.opcoes} max={20} placeholder="Nova opção" aoMudar={(v) => mudar(i, { opcoes: v })} testid="cfg-extra-opcoes" />
-              {c.opcoes.length < 2 && <p className="campo-erro">Inclua pelo menos 2 opções.</p>}
-            </div>
-          )}
-          <label className="flex flex-col gap-1 text-sm font-semibold">Dica para o abastecedor <span className="font-normal text-muted text-xs">(opcional, aparece embaixo do campo)</span>
-            <input className="input" value={c.dica} maxLength={120} onChange={(e) => mudar(i, { dica: e.target.value })} />
-          </label>
-          <div>
-            <p className="text-sm font-semibold mb-1">Pedir para</p>
-            <div className="flex flex-wrap gap-2">
-              {(['ONIBUS', 'APOIO', 'MAQUINA'] as const).map((t) => {
-                const marcado = !c.tipos_veiculo.length || c.tipos_veiculo.includes(t);
-                return (
-                  <button type="button" key={t} className="chip" aria-pressed={marcado}
-                    onClick={() => {
-                      const atual = c.tipos_veiculo.length ? c.tipos_veiculo : ['ONIBUS', 'APOIO', 'MAQUINA'] as const;
-                      const prox = marcado ? atual.filter((x) => x !== t) : [...atual, t];
-                      if (!prox.length) return;
-                      mudar(i, { tipos_veiculo: prox.length === 3 ? [] : [...prox] });
-                    }}
-                  >{TIPO_LABEL[t]}</button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-x-6 gap-y-1">
-            <Liga rotulo="Obrigatório" valor={c.obrigatorio} aoMudar={(v) => mudar(i, { obrigatorio: v })} testid="cfg-extra-obrigatorio" />
-            <Liga rotulo="Ativo" dica="Desligado, deixa de ser pedido" valor={c.ativo} aoMudar={(v) => mudar(i, { ativo: v })} testid="cfg-extra-ativo" />
-          </div>
-          {!c.rotulo.trim() && <p className="campo-erro">Dê um nome ao campo.</p>}
-        </fieldset>
-      ))}
-      {campos.length < 20 && (
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); adicionar(); }}>
-          <input className="input flex-1" placeholder="Nome do novo campo (ex.: Nível do óleo)" value={novo} maxLength={60} onChange={(e) => setNovo(e.target.value)} data-testid="novo-campo-extra" />
-          <button className="btn btn-soft" disabled={!novo.trim()} data-testid="incluir-campo-extra"><IcMais /> Incluir campo</button>
-        </form>
-      )}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- LIMITES
 
 function SecLimites({ c, set }: { c: Config; set: Setter }) {
@@ -492,7 +367,6 @@ function SecLimites({ c, set }: { c: Config; set: Setter }) {
     <>
       <Grupo titulo="Correções e conferência">
         <Linha rotulo="Janela de correção do abastecedor" dica="Depois disso, só o admin corrige (0 = nunca) — salvo se 'corrige enquanto o movimento estiver aberto' estiver ligado em Movimento"><Numero valor={c.janela_correcao_min} min={0} max={240} aoMudar={(v) => set('janela_correcao_min', v)} sufixo="minutos" /></Linha>
-        <Linha rotulo="Salto máximo da roleta" dica="Acima disso, pede confirmação da leitura"><Numero valor={c.roleta_salto_max} min={1} max={1000000} aoMudar={(v) => set('roleta_salto_max', v)} sufixo="passageiros" /></Linha>
         <Linha rotulo="Diesel alto" dica="Avisa quando o volume passa deste % do tanque"><Numero valor={c.diesel_alto_pct} min={50} max={100} aoMudar={(v) => set('diesel_alto_pct', v)} sufixo="% do tanque" /></Linha>
       </Grupo>
       <Grupo titulo="Alertas de frota">

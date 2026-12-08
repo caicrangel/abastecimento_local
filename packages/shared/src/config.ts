@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { camposExtrasSchema } from './extras';
+import { normalizarCamposSistema, CAMPOS_SISTEMA_PADRAO, camposSistemaSchema, ORDEM_CAMPOS_PADRAO, ordemCamposSchema } from './campos';
 
 const cor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use #RRGGBB');
 
@@ -53,8 +54,10 @@ export const configSchema = z.object({
   diario_obrigatorio_tanque_min: z.number().min(0).max(5000),
   // ---- Lançamento
   atalhos_arla: z.array(z.number().min(0).max(500)).max(8),
-  pedir_km: z.boolean(),
-  exigir_foto: z.boolean(),
+  /** Campos do sistema (roleta, foto, ARLA, diesel, km): nome, ajuda, ligado, obrigatório e tipos de veículo. */
+  campos_sistema: camposSistemaSchema,
+  /** Ordem dos campos no formulário: "sis:roleta"… para os do sistema, o id para os criados. */
+  ordem_campos: ordemCamposSchema,
   confirmar_antes_de_salvar: z.boolean(),
   fila_offline: z.boolean(),
   intervalo_atualizacao_s: z.number().int().min(3).max(120),
@@ -109,8 +112,8 @@ export const CONFIG_PADRAO: Config = {
   movimentos_sem_abastecer_alerta: 2,
   diario_obrigatorio_tanque_min: 600,
   atalhos_arla: [0, 10, 20, 30],
-  pedir_km: false,
-  exigir_foto: true,
+  campos_sistema: CAMPOS_SISTEMA_PADRAO,
+  ordem_campos: ORDEM_CAMPOS_PADRAO,
   confirmar_antes_de_salvar: true,
   fila_offline: true,
   intervalo_atualizacao_s: 10,
@@ -155,6 +158,7 @@ export function mesclarConfig(base: Config, parcial: Partial<Config> & { aparenc
     ...parcial,
     aparencia: { ...base.aparencia, ...(parcial.aparencia ?? {}) },
     tipos_padrao: { ...base.tipos_padrao, ...(parcial.tipos_padrao ?? {}) },
+    campos_sistema: normalizarCamposSistema({ ...base.campos_sistema, ...(parcial.campos_sistema ?? {}) }),
   } as Config;
 }
 
@@ -167,8 +171,8 @@ export type ConfigPublica = Pick<
   | 'roleta_salto_max'
   | 'diesel_alto_pct'
   | 'atalhos_arla'
-  | 'pedir_km'
-  | 'exigir_foto'
+  | 'campos_sistema'
+  | 'ordem_campos'
   | 'confirmar_antes_de_salvar'
   | 'fila_offline'
   | 'intervalo_atualizacao_s'
@@ -182,12 +186,12 @@ export type ConfigPublica = Pick<
 export function configPublica(c: Config): ConfigPublica {
   const {
     abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
-    atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
+    atalhos_arla, campos_sistema, ordem_campos, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   } = c;
   return {
     abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
-    atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
+    atalhos_arla, campos_sistema, ordem_campos, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   };
 }

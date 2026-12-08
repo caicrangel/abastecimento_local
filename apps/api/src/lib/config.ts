@@ -1,4 +1,4 @@
-import { CONFIG_PADRAO, configSchema, mesclarConfig, type Config } from '@cbh/shared';
+import { CONFIG_PADRAO, configSchema, mesclarConfig, migrarCamposAntigos, type Config } from '@cbh/shared';
 import { prisma } from '../db';
 import { env } from '../env';
 
@@ -17,7 +17,7 @@ export async function obterConfig(): Promise<Config> {
   const linhas = await prisma.configuracoes.findMany();
   const salvo: Record<string, unknown> = {};
   for (const l of linhas) salvo[l.chave] = l.valor;
-  let c = mesclarConfig(padraoComEnv(), salvo as Partial<Config>);
+  let c = mesclarConfig(padraoComEnv(), migrarCamposAntigos(salvo) as Partial<Config>);
   const v = configSchema.safeParse(c);
   if (!v.success) c = padraoComEnv(); // configuração corrompida não derruba o app
   cache = { valor: c, em: Date.now() };

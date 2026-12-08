@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { obterConfig } from '../lib/config';
 import { z } from 'zod';
-import { justificativaSchema, limitesFiltro, loteSchema, marcacaoSchema, RE_DATA_OU_DATAHORA, SITUACOES, temHora } from '@cbh/shared';
+import { justificativaSchema, limitesFiltro, loteSchema, marcacaoSchema, RE_DATA_OU_DATAHORA, SITUACOES, temHora, pedeCampo } from '@cbh/shared';
 import { env } from '../env';
 import { prisma } from '../db';
 import { erro } from '../lib/erros';
@@ -138,6 +139,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     const q = z.object({ maquinas: z.enum(['0', '1']).optional(), incluir: z.string().uuid().optional() }).parse(req.query);
     const m = await movimentoAberto();
     if (!m) return { movimento_id: null, veiculos: [] };
+    const cfg = await obterConfig();
     const linhas = await prisma.movimento_veiculos.findMany({
       where: { movimento_id: m.id, OR: [{ situacao: 'PENDENTE' }, ...(q.incluir ? [{ veiculo_id: q.incluir, situacao: 'NAO_ABASTECIDO' as const }] : [])] },
       include: { veiculo: true },
@@ -163,8 +165,8 @@ export async function movimentosRotas(app: FastifyInstance) {
           placa: v.placa,
           tanque_diesel_l: num(v.tanque_diesel_l),
           tanque_arla_l: num(v.tanque_arla_l),
-          usa_roleta: v.usa_roleta,
-          usa_arla: v.usa_arla,
+          usa_roleta: pedeCampo(cfg, 'roleta', v),
+          usa_arla: pedeCampo(cfg, 'arla', v),
           diario_obrigatorio: v.abastecimento_diario_obrigatorio,
           na_lista: mv ? mv.na_lista : false,
           situacao: mv?.situacao ?? 'PENDENTE',

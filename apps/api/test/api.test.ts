@@ -666,3 +666,49 @@ describe('admin: correção, exclusão, dashboard e relatórios', () => {
   });
 });
 
+
+describe('campos do lançamento configuráveis', () => {
+  const put = (url: string, cookie: string, payload: object) => app.inject({ method: 'PUT', url, headers: { cookie }, payload });
+  const semFoto = (campos: Record<string, string | number>) => {
+    const m = multipart(Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, String(v)])));
+    return app.inject({ method: 'POST', url: '/api/abastecimentos', payload: m.payload, headers: { ...m.headers, cookie: marcos, 'idempotency-key': randomUUID() } });
+  };
+
+  it('padrão mantém a premissa: foto obrigatória, km não pedido', async () => {
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    expect((await semFoto({ veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 })).statusCode).toBe(400);
+    const ok = await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50, odometro_km: 1234 });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect((await prisma.abastecimentos.findUniqueOrThrow({ where: { id: ok.json().id } })).odometro_km).toBeNull();
+  });
+
+  it('foto opcional, km obrigatório e ARLA desligado', async () => {
+    const base = (await get('/api/configuracoes', admin)).json();
+    const cs = base.config?.campos_sistema ?? base.campos_sistema;
+    const r = await put('/api/configuracoes', admin, {
+      campos_sistema: {
+        ...cs,
+        foto: { ...cs.foto, obrigatorio: false },
+        km: { ...cs.km, ativo: true, obrigatorio: true },
+        arla: { ...cs.arla, ativo: false },
+        diesel: { ...cs.diesel, ativo: false, rotulo: 'Combustível (L)' },
+      },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const pub = (await get('/api/configuracoes/publico', marcos)).json();
+    const pcs = pub.campos_sistema ?? pub.config?.campos_sistema;
+    if (pcs) expect(pcs.diesel).toMatchObject({ ativo: true, obrigatorio: true, rotulo: 'Combustível (L)' });
+
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    const semKm = await semFoto({ veiculo_id: v.id, roleta: 1, diesel_l: 50 });
+    expect(semKm.statusCode).toBe(400);
+    const ok = await semFoto({ veiculo_id: v.id, roleta: 1, diesel_l: 50, odometro_km: 98765 });
+    expect(ok.statusCode, ok.body).toBe(201);
+    const salvo = await prisma.abastecimentos.findUniqueOrThrow({ where: { id: ok.json().id } });
+    expect(salvo.odometro_km).toBe(98765);
+    expect(salvo.arla_l).toBeNull();
+    expect(salvo.foto_path).toBe('REMOVIDA');
+  });
+});

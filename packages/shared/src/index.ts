@@ -8,5 +8,6 @@ export * from './fechamento';
 export * from './rotulos';
 export * from './alertas';
 export * from './extras';
+export * from './campos';
 export * from './config';
 export * from './schemas';

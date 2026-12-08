@@ -430,3 +430,16 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
   .tabela th { position: static; background: #eee; color: #000; }
   .print-only { display: block !important; }
 }
+
+/* interruptor (liga/desliga em listas) */
+.interruptor { display: inline-flex; align-items: center; cursor: pointer; }
+.interruptor input {
+  appearance: none; -webkit-appearance: none; width: 44px; height: 26px; border-radius: 999px; margin: 0; cursor: pointer;
+  background: var(--border-forte); position: relative; transition: background-color 150ms;
+}
+.interruptor input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 150ms; }
+.interruptor input:checked { background: var(--ok); }
+.interruptor input:checked::after { transform: translateX(18px); }
+.interruptor input:disabled { opacity: 0.5; cursor: not-allowed; }
+.interruptor input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .interruptor input, .interruptor input::after { transition: none; } }

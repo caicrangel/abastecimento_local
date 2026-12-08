@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, camposDoVeiculo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, camposDoVeiculo, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
@@ -30,6 +30,7 @@ export async function serializarAbastecimento(id: string) {
   const mv = await prisma.movimento_veiculos.findUnique({
     where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
   });
+  const cfg = await obterConfig();
   return {
     id: a.id,
     client_uuid: a.client_uuid,
@@ -42,8 +43,10 @@ export async function serializarAbastecimento(id: string) {
     modelo: a.veiculo.modelo,
     tanque_diesel_l: num(a.veiculo.tanque_diesel_l),
     tanque_arla_l: num(a.veiculo.tanque_arla_l),
-    usa_roleta: a.veiculo.usa_roleta,
-    usa_arla: a.veiculo.usa_arla,
+    // o que o app pede hoje para o veículo; mostra também o que já foi gravado antes de alguma mudança na configuração
+    usa_roleta: pedeCampo(cfg, 'roleta', a.veiculo) || mv?.roleta != null || !!mv?.roleta_nao_lida_motivo,
+    usa_arla: pedeCampo(cfg, 'arla', a.veiculo) || a.arla_l !== null,
+    pede_km: pedeCampo(cfg, 'km', a.veiculo) || a.odometro_km !== null,
     usuario_id: a.usuario_id,
     abastecedor: a.usuario.nome,
     arla_l: num(a.arla_l),
@@ -83,8 +86,10 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
 
   const cfg = await obterConfig();
   const m = await exigirMovimentoAberto(prisma);
-  const veiculo = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
-  if (!veiculo || !veiculo.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
+  const cadastro = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
+  if (!cadastro || !cadastro.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
+  // roleta e ARLA: o que a configuração dos campos pede para este veículo
+  const veiculo = comCamposEfetivos(cfg, cadastro);
   const linha = await prisma.movimento_veiculos.findUnique({
     where: { movimento_id_veiculo_id: { movimento_id: m.id, veiculo_id: veiculo.id } },
   });
@@ -94,6 +99,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
     diesel: e.diesel_l,
     arla: e.arla_l ?? null,
     usaArla: veiculo.usa_arla,
+    arlaOpcional: !cfg.campos_sistema.arla.obrigatorio,
     tanqueDiesel: Number(veiculo.tanque_diesel_l),
     tanqueArla: num(veiculo.tanque_arla_l),
     dieselAltoPct: cfg.diesel_alto_pct,
@@ -101,7 +107,12 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   if (Object.keys(vol.erros).length) {
     throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
   }
-  if (!foto && cfg.exigir_foto) throw erro(400, 'VALIDACAO', 'A foto do odômetro é obrigatória.', { campos: { foto: 'Tire a foto do odômetro.' } });
+  const rotFoto = cfg.campos_sistema.foto.rotulo;
+  if (!foto && exigeCampo(cfg, 'foto', veiculo)) throw erro(400, 'VALIDACAO', `${rotFoto}: obrigatória.`, { campos: { foto: `Tire a ${rotFoto.toLowerCase()}.` } });
+  const pedeKm = pedeCampo(cfg, 'km', veiculo);
+  if (pedeKm && cfg.campos_sistema.km.obrigatorio && (e.odometro_km === null || e.odometro_km === undefined)) {
+    throw erro(400, 'VALIDACAO', `Informe ${cfg.campos_sistema.km.rotulo}.`, { campos: { km: `Informe ${cfg.campos_sistema.km.rotulo}.` } });
+  }
   const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras);
 
   const dataRef = isoData(m.data_referencia)!;
@@ -126,7 +137,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
           usuario_id: usuarioId,
           diesel_l: arred1(e.diesel_l!),
           arla_l: veiculo.usa_arla && e.arla_l !== null && e.arla_l !== undefined ? arred1(e.arla_l) : null,
-          odometro_km: e.odometro_km ?? null,
+          odometro_km: pedeKm ? e.odometro_km ?? null : null,
           foto_path: salvo.rel,
           foto_bytes: salvo.bytes,
           registrado_em_aparelho: e.registrado_em_aparelho ? new Date(e.registrado_em_aparelho) : null,
@@ -204,8 +215,11 @@ export async function corrigir(
 ) {
   const cfg = await obterConfig();
   return prisma.$transaction(async (tx) => {
-    const a = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
-    if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    const bruto = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+    if (!bruto) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    // vale o que o app pede hoje; o que já estava gravado (ex.: ARLA de antes de desligar o campo) é mantido
+    const a = { ...bruto, veiculo: { ...comCamposEfetivos(cfg, bruto.veiculo) } };
+    a.veiculo.usa_arla ||= bruto.arla_l !== null;
     await exigirPodeCorrigir(a, usuario, e.justificativa);
     const mv = await tx.movimento_veiculos.findUniqueOrThrow({
       where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
@@ -216,6 +230,7 @@ export async function corrigir(
       diesel,
       arla,
       usaArla: a.veiculo.usa_arla,
+      arlaOpcional: !cfg.campos_sistema.arla.obrigatorio,
       tanqueDiesel: Number(a.veiculo.tanque_diesel_l),
       tanqueArla: num(a.veiculo.tanque_arla_l),
       dieselAltoPct: cfg.diesel_alto_pct,

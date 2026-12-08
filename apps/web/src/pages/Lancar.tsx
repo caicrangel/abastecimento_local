@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDataBR, formatInteiro, formatLitros, parseDecimalBR, parseInteiro, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { camposDoVeiculo, exigeCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -137,11 +137,13 @@ export function Lancar() {
     }
   };
 
+  const cs = config.campos_sistema;
   const volumes = veiculo
     ? validarVolumes({
         diesel: parseDecimalBR(diesel),
         arla: veiculo.usa_arla ? parseDecimalBR(arla) : null,
         usaArla: veiculo.usa_arla,
+        arlaOpcional: !config.campos_sistema.arla.obrigatorio,
         tanqueDiesel: veiculo.tanque_diesel_l,
         tanqueArla: veiculo.tanque_arla_l,
         dieselAltoPct: config.diesel_alto_pct,
@@ -154,8 +156,11 @@ export function Lancar() {
     if (veiculo.usa_roleta && !leituraValida(leitura, veiculo.ultima_roleta, config.roleta_salto_max)) {
       e.roleta = leitura.naoLida ? 'Escolha o motivo de não ter lido.' : 'Anote a roleta (ou confirme a leitura).';
     }
-    if (config.exigir_foto && !foto) e.foto = 'Tire a foto do odômetro.';
-    if (config.pedir_km && km && parseInteiro(km) === null) e.km = 'Km inválido.';
+    if (exigeCampo(config, 'foto', veiculo) && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
+    if (pedeCampo(config, 'km', veiculo)) {
+      if (km && parseInteiro(km) === null) e.km = 'Km inválido.';
+      else if (!km && cs.km.obrigatorio) e.km = `Informe ${cs.km.rotulo}.`;
+    }
     for (const [k, v] of Object.entries(checarExtrasForm(config.campos_extras, veiculo.tipo, extras).erros)) e[`extra_${k}`] = v;
     return e;
   };
@@ -187,7 +192,7 @@ export function Lancar() {
       if (l.roleta_nao_lida_motivo) campos.roleta_nao_lida_motivo = l.roleta_nao_lida_motivo;
       if (l.confirma_leitura) campos.confirma_leitura = 'true';
     }
-    if (config.pedir_km && km) campos.odometro_km = km;
+    if (pedeCampo(config, 'km', veiculo) && km) campos.odometro_km = km;
     const ex = checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores;
     if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
@@ -272,63 +277,76 @@ export function Lancar() {
 
         {veiculo && (
           <>
-            {/* 2. Roleta */}
-            {veiculo.usa_roleta && (
-              <section>
-                <CampoRoleta id="roleta" l={leitura} set={(l) => { setLeitura(l); setErros((e) => ({ ...e, roleta: '' })); }} anterior={veiculo.ultima_roleta} anteriorData={veiculo.ultima_roleta_data} erro={erros.roleta} autoFocus={!leitura.valor} />
-              </section>
-            )}
-
-            {/* 3. Foto */}
-            <section>
-              <span className="campo-label">Foto do odômetro{!config.exigir_foto && <span className="text-muted font-normal"> (opcional)</span>}</span>
-              <input ref={inputFoto} type="file" accept="image/*" capture="environment" className="sr-only" id="foto" onChange={(e) => aoFoto(e.target.files?.[0])} data-testid="input-foto" />
-              {fotoUrl ? (
-                <div className="flex gap-3 items-center">
-                  <img src={fotoUrl} alt="Prévia da foto do odômetro" className="w-36 h-28 object-cover rounded-[var(--r-sm)] border border-line" data-testid="previa-foto" />
-                  <label htmlFor="foto" className="btn btn-ghost flex-1"><IcCamera /> Refazer</label>
-                </div>
-              ) : (
-                <label htmlFor="foto" className={`btn btn-soft btn-block !min-h-[88px] !text-lg border-2 border-dashed ${erros.foto ? '!border-bad' : '!border-line'}`} aria-invalid={!!erros.foto}>
-                  <IcCamera tamanho={30} /> {processandoFoto ? 'Processando…' : 'Tirar foto do odômetro'}
-                </label>
-              )}
-              {erros.foto && <p className="campo-erro">{erros.foto}</p>}
-            </section>
-
-            {/* 4. ARLA */}
-            {veiculo.usa_arla && (
-              <section>
-                <Campo rotulo="ARLA (L)" htmlFor="arla" erro={erros.arla} dica={veiculo.tanque_arla_l ? `Tanque de ARLA: ${formatLitros(veiculo.tanque_arla_l)} L` : undefined}>
-                  <div className="flex flex-col gap-2">
-                    <input id="arla" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0" value={arla} onChange={(e) => setArla(e.target.value)} aria-invalid={!!erros.arla} data-testid="campo-arla" />
-                    <div className="flex gap-2">
-                      {config.atalhos_arla.map((v) => (
-                        <button type="button" key={v} className="chip flex-1 justify-center num !text-lg" aria-pressed={parseDecimalBR(arla) === v} onClick={() => setArla(String(v))}>{v}</button>
-                      ))}
-                    </div>
-                  </div>
-                </Campo>
-              </section>
-            )}
-
-            {/* 5. Diesel */}
-            <section>
-              <Campo rotulo="Diesel (L)" htmlFor="diesel" erro={erros.diesel} dica={`Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`}>
-                <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0,0" value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
-              </Campo>
-              {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
-            </section>
-
-            {config.pedir_km && (
-              <section>
-                <Campo rotulo="Odômetro (km)" htmlFor="km" erro={erros.km} dica="Opcional">
-                  <input id="km" className="input input-grande" inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} />
-                </Campo>
-              </section>
-            )}
-
-            <CamposExtras campos={config.campos_extras} tipoVeiculo={veiculo.tipo} valores={extras} set={(v) => { setExtras(v); setErros((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('extra_')))); }} erros={erros} />
+            {/* campos na ordem de Configurações → Lançamento */}
+            {ordemEfetiva(config.ordem_campos, config.campos_extras).map((idCampo) => {
+              const limparErroExtras = () => setErros((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('extra_'))));
+              if (!idCampo.startsWith(SIS)) {
+                const extra = camposDoVeiculo(config.campos_extras, veiculo.tipo).find((c) => c.id === idCampo);
+                if (!extra) return null;
+                return <CamposExtras key={idCampo} campos={[extra]} tipoVeiculo={veiculo.tipo} valores={extras} set={(v) => { setExtras(v); limparErroExtras(); }} erros={erros} />;
+              }
+              switch (idCampo.slice(SIS.length)) {
+                case 'roleta':
+                  return veiculo.usa_roleta ? (
+                    <section key={idCampo}>
+                      <CampoRoleta id="roleta" l={leitura} set={(l) => { setLeitura(l); setErros((e) => ({ ...e, roleta: '' })); }} anterior={veiculo.ultima_roleta} anteriorData={veiculo.ultima_roleta_data} erro={erros.roleta} autoFocus={!leitura.valor} />
+                    </section>
+                  ) : null;
+                case 'foto':
+                  return pedeCampo(config, 'foto', veiculo) ? (
+                    <section key={idCampo}>
+                      <span className="campo-label">{cs.foto.rotulo}{!cs.foto.obrigatorio && <span className="text-muted font-normal"> (opcional)</span>}</span>
+                      <input ref={inputFoto} type="file" accept="image/*" capture="environment" className="sr-only" id="foto" onChange={(e) => aoFoto(e.target.files?.[0])} data-testid="input-foto" />
+                      {fotoUrl ? (
+                        <div className="flex gap-3 items-center">
+                          <img src={fotoUrl} alt={`Prévia: ${cs.foto.rotulo}`} className="w-36 h-28 object-cover rounded-[var(--r-sm)] border border-line" data-testid="previa-foto" />
+                          <label htmlFor="foto" className="btn btn-ghost flex-1"><IcCamera /> Refazer</label>
+                        </div>
+                      ) : (
+                        <label htmlFor="foto" className={`btn btn-soft btn-block !min-h-[88px] !text-lg border-2 border-dashed ${erros.foto ? '!border-bad' : '!border-line'}`} aria-invalid={!!erros.foto}>
+                          <IcCamera tamanho={30} /> {processandoFoto ? 'Processando…' : 'Tirar foto'}
+                        </label>
+                      )}
+                      {cs.foto.dica && <p className="campo-dica">{cs.foto.dica}</p>}
+                      {erros.foto && <p className="campo-erro">{erros.foto}</p>}
+                    </section>
+                  ) : null;
+                case 'arla':
+                  return veiculo.usa_arla ? (
+                    <section key={idCampo}>
+                      <Campo rotulo={cs.arla.obrigatorio ? cs.arla.rotulo : `${cs.arla.rotulo} (opcional)`} htmlFor="arla" erro={erros.arla} dica={[cs.arla.dica, veiculo.tanque_arla_l ? `Tanque de ARLA: ${formatLitros(veiculo.tanque_arla_l)} L` : ''].filter(Boolean).join(' · ') || undefined}>
+                        <div className="flex flex-col gap-2">
+                          <input id="arla" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0" value={arla} onChange={(e) => setArla(e.target.value)} aria-invalid={!!erros.arla} data-testid="campo-arla" />
+                          <div className="flex gap-2">
+                            {config.atalhos_arla.map((v) => (
+                              <button type="button" key={v} className="chip flex-1 justify-center num !text-lg" aria-pressed={parseDecimalBR(arla) === v} onClick={() => setArla(String(v))}>{v}</button>
+                            ))}
+                          </div>
+                        </div>
+                      </Campo>
+                    </section>
+                  ) : null;
+                case 'diesel':
+                  return (
+                    <section key={idCampo}>
+                      <Campo rotulo={cs.diesel.rotulo} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
+                        <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0,0" value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
+                      </Campo>
+                      {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
+                    </section>
+                  );
+                case 'km':
+                  return pedeCampo(config, 'km', veiculo) ? (
+                    <section key={idCampo}>
+                      <Campo rotulo={cs.km.obrigatorio ? cs.km.rotulo : `${cs.km.rotulo} (opcional)`} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
+                        <input id="km" className="input input-grande" inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
+                      </Campo>
+                    </section>
+                  ) : null;
+                default:
+                  return null;
+              }
+            })}
 
             {erroGeral && (
               <div className="card card-pad border-2 border-bad flex gap-3 items-start" role="alert" data-testid="erro-envio">
@@ -349,10 +367,11 @@ export function Lancar() {
       {confirmar && veiculo && (
         <Sheet aberto aoFechar={() => setConfirmar(false)} titulo={<>Confirmar <span className="num text-3xl">{veiculo.numero_ordem}</span></>} id="confirmar-lancamento">
           <dl className="grid grid-cols-2 gap-3 mb-4">
-            {veiculo.usa_roleta && <Info rotulo="Roleta">{leitura.naoLida ? `Não lida (${leitura.motivoNaoLida})` : <span className="num text-xl">{formatInteiro(parseInteiro(leitura.valor))}</span>}</Info>}
-            {veiculo.usa_arla && <Info rotulo="ARLA"><span className="num text-xl">{formatLitros(parseDecimalBR(arla))} L</span></Info>}
-            <Info rotulo="Diesel"><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))} L</span></Info>
-            <Info rotulo="Foto">{foto ? 'OK' : '—'}</Info>
+            {veiculo.usa_roleta && <Info rotulo={cs.roleta.rotulo}>{leitura.naoLida ? `Não lida (${leitura.motivoNaoLida})` : <span className="num text-xl">{formatInteiro(parseInteiro(leitura.valor))}</span>}</Info>}
+            {veiculo.usa_arla && <Info rotulo={cs.arla.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(arla))} L</span></Info>}
+            <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))} L</span></Info>
+            {pedeCampo(config, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
+            {pedeCampo(config, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
             <InfoExtras campos={config.campos_extras} valores={checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores} />
           </dl>
           {fotoUrl && <img src={fotoUrl} alt="" className="w-full max-h-48 object-contain rounded-[var(--r-sm)] bg-surface-2 mb-4" />}

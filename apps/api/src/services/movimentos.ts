@@ -11,6 +11,7 @@ import {
   FLAGS,
   verificarFechamento,
   type Config,
+  pedeCampo,
 } from '@cbh/shared';
 import { prisma, type Tx } from '../db';
 import { env } from '../env';
@@ -93,13 +94,13 @@ export async function leituraAnterior(tx: Tx, veiculoId: string, dataRefIso: str
 /** Valida a leitura e devolve os campos a gravar em movimento_veiculos. */
 export async function processarLeitura(
   tx: Tx,
-  veiculo: Pick<veiculos, 'id' | 'numero_ordem' | 'usa_roleta'>,
+  veiculo: Pick<veiculos, 'id' | 'numero_ordem' | 'usa_roleta' | 'usa_arla' | 'tipo'>,
   dataRefIso: string,
   d: DadosLeitura,
   usuarioId: string,
   cfg: Config,
 ): Promise<Prisma.movimento_veiculosUncheckedUpdateInput> {
-  if (!veiculo.usa_roleta) {
+  if (!pedeCampo(cfg, 'roleta', veiculo)) {
     return { roleta: null, roleta_anterior: null, passageiros: null, movimentos_acumulados: null, roleta_nao_lida_motivo: null, roleta_flags: [] };
   }
   const motivoNaoLida = d.roleta_nao_lida_motivo?.trim() || null;
@@ -191,16 +192,17 @@ export async function abrirMovimento(usuarioId: string, agora = new Date()) {
 }
 
 export async function itensConferencia(tx: Tx, movimentoId: string) {
+  const cfg = await obterConfig();
   const linhas = await tx.movimento_veiculos.findMany({
     where: { movimento_id: movimentoId },
-    include: { veiculo: { select: { numero_ordem: true, usa_roleta: true } } },
+    include: { veiculo: { select: { numero_ordem: true, usa_roleta: true, usa_arla: true, tipo: true } } },
   });
   return linhas.map((l) => ({
     veiculo_id: l.veiculo_id,
     numero_ordem: l.veiculo.numero_ordem,
     situacao: l.situacao,
     na_lista: l.na_lista,
-    usa_roleta: l.veiculo.usa_roleta,
+    usa_roleta: pedeCampo(cfg, 'roleta', l.veiculo),
     roleta: num(l.roleta),
     roleta_nao_lida_motivo: l.roleta_nao_lida_motivo,
     ciencia_em: l.ciencia_em,
@@ -500,7 +502,7 @@ export async function marcarLote(
     const faltando = d.itens
       .filter((i) => {
         const l = porVeiculo.get(i.veiculo_id);
-        return l && l.situacao === 'PENDENTE' && l.veiculo.usa_roleta && (i.roleta === null || i.roleta === undefined);
+        return l && l.situacao === 'PENDENTE' && pedeCampo(cfg, 'roleta', l.veiculo) && (i.roleta === null || i.roleta === undefined);
       })
       .map((i) => ({ veiculo_id: i.veiculo_id, numero_ordem: porVeiculo.get(i.veiculo_id)!.veiculo.numero_ordem }));
     if (faltando.length) {
@@ -643,8 +645,8 @@ export async function montarQuadro(movimentoId: string, usuarioId: string | null
         placa: v.placa,
         tanque_diesel_l: num(v.tanque_diesel_l),
         tanque_arla_l: num(v.tanque_arla_l),
-        usa_roleta: v.usa_roleta,
-        usa_arla: v.usa_arla,
+        usa_roleta: pedeCampo(cfg, 'roleta', v),
+        usa_arla: pedeCampo(cfg, 'arla', v),
         diario_obrigatorio: v.abastecimento_diario_obrigatorio,
         na_lista: l.na_lista,
         situacao: l.situacao,
