@@ -69,7 +69,8 @@ export const leituraSchema = z.object({
 export const abastecimentoSchema = leituraSchema.extend({
   veiculo_id: z.string().uuid(),
   arla_l: decimalBR.optional(),
-  diesel_l: decimalBR,
+  /** Vazio só vale se o campo de combustível estiver desligado ou opcional. */
+  diesel_l: decimalBR.optional(),
   odometro_km: inteiroBR.optional(),
   registrado_em_aparelho: z.string().datetime({ offset: true }).nullish(),
   /** JSON com os campos extras ({ id: valor }); no multipart chega como texto. */

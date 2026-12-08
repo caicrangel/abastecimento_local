@@ -75,7 +75,7 @@ export function CampoRoleta({
       {!l.naoLida && (
         <Campo
           htmlFor={id}
-          rotulo={config.campos_sistema.roleta.rotulo}
+          rotulo={config.campos_sistema.roleta.obrigatorio ? config.campos_sistema.roleta.rotulo : `${config.campos_sistema.roleta.rotulo} (opcional)`}
           erro={erro}
           dica={anterior !== null && anterior !== undefined ? <>{config.campos_sistema.roleta.dica ? `${config.campos_sistema.roleta.dica} · ` : ''}Última leitura: <b className="num text-base">{formatInteiro(anterior)}</b>{anteriorData ? ` em ${formatDataBR(anteriorData)}` : ''}</> : 'Sem leitura anterior'}
         >

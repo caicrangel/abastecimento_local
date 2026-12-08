@@ -80,11 +80,11 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
             </thead>
             <tbody>
               {linhas.map((l, i) => {
-                const ligado = l.sistema ? l.id === 'diesel' || l.c.ativo : l.c.ativo;
+                const ligado = l.c.ativo;
                 const valeTipo = vale(l.c.tipos_veiculo, filtro);
                 const apagado = !ligado || !valeTipo;
                 const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '');
-                const preench = l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : l.c.obrigatorio ? 'Obrigatório' : 'Opcional';
+                const preench = l.c.obrigatorio ? (l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : 'Obrigatório') : 'Opcional';
                 const sufixoCadastro = l.sistema && (l.id === 'roleta' || l.id === 'arla') ? ' · conforme o cadastro do veículo' : '';
                 return (
                   <tr key={l.chave} className={apagado ? 'opacity-55' : ''} data-testid={`linha-campo-${l.id}`}>
@@ -106,7 +106,7 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                     <td data-rotulo="Preenchimento">{preench}</td>
                     <td data-rotulo="Ligado">
                       <label className="interruptor">
-                        <input type="checkbox" checked={ligado} disabled={l.sistema && l.id === 'diesel'} onChange={(e) => ligar(l, e.target.checked)} aria-label={`${l.c.rotulo} ligado`} data-testid={`ligar-campo-${l.id}`} />
+                        <input type="checkbox" checked={ligado} onChange={(e) => ligar(l, e.target.checked)} aria-label={`${l.c.rotulo} ligado`} data-testid={`ligar-campo-${l.id}`} />
                       </label>
                     </td>
                     <td className="text-right cel-acoes">
@@ -173,7 +173,7 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
   return (
     <div className="flex flex-col gap-4" data-testid={`cfg-sis-${id}`}>
       <p className="rounded-[var(--r-sm)] border-l-4 border-accent bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] p-3 text-sm">
-        <b>{info.tipo}.</b> Alimenta: {info.alimenta}. Dá para renomear, mudar a ordem{id !== 'diesel' ? ', escolher para quais veículos e desligar' : ''}; o tipo de dado não muda.
+        <b>{info.tipo}.</b> Alimenta: {info.alimenta}. Dá para renomear, mudar a ordem, escolher para quais veículos, deixar opcional e desligar; o tipo de dado não muda.
       </p>
       <label className="filtro"><span>Nome na tela</span>
         <input className="input" value={campo.rotulo} maxLength={40} onChange={(e) => mudar({ rotulo: e.target.value })} data-testid="cfg-sis-rotulo" />
@@ -186,20 +186,23 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
       <label className="filtro"><span>Texto de ajuda (opcional, aparece embaixo do campo)</span>
         <input className="input" value={campo.dica} maxLength={120} onChange={(e) => mudar({ dica: e.target.value })} />
       </label>
-      {id !== 'diesel' && (
-        <div className="filtro"><span>Pedir para</span>
-          <PedirPara tipos={campo.tipos_veiculo} aoMudar={(t) => mudar({ tipos_veiculo: t })} />
-          {(id === 'roleta' || id === 'arla') && <p className="text-xs text-muted">Além do tipo, vale o cadastro de cada veículo (“{id === 'roleta' ? 'Tem roleta' : 'Usa ARLA'}”), para exceções como ônibus sem catraca.</p>}
-        </div>
-      )}
-      {(id === 'foto' || id === 'arla' || id === 'km') && (
-        <div className="filtro"><span>Preenchimento</span>
-          <Opcoes nome="Preenchimento" valor={campo.obrigatorio ? 's' : 'n'} opcoes={[['s', 'Obrigatório'], ['n', 'Opcional']]} aoMudar={(v) => mudar({ obrigatorio: v === 's' })} />
-        </div>
-      )}
+      <div className="filtro"><span>Pedir para</span>
+        <PedirPara tipos={campo.tipos_veiculo} aoMudar={(t) => mudar({ tipos_veiculo: t })} />
+        {(id === 'roleta' || id === 'arla') && <p className="text-xs text-muted">Além do tipo, vale o cadastro de cada veículo (“{id === 'roleta' ? 'Tem roleta' : 'Usa ARLA'}”), para exceções como ônibus sem catraca.</p>}
+      </div>
+      <div className="filtro"><span>Preenchimento</span>
+        <Opcoes nome="Preenchimento" valor={campo.obrigatorio ? 's' : 'n'} opcoes={[['s', 'Obrigatório'], ['n', 'Opcional']]} aoMudar={(v) => mudar({ obrigatorio: v === 's' })} />
+        {id === 'roleta' && (
+          <p className="text-xs text-muted">
+            {campo.obrigatorio
+              ? 'Obrigatória: o abastecedor anota a leitura ou marca “não consegui ler” com um motivo, e o movimento só fecha com todas as leituras.'
+              : 'Opcional: pode ficar em branco; o fechamento não cobra a leitura.'}
+          </p>
+        )}
+        {!campo.obrigatorio && info.opcional && id !== 'roleta' && <p className="text-xs text-muted">{info.opcional}</p>}
+      </div>
       {id === 'roleta' && (
         <>
-          <p className="text-sm"><b>Preenchimento:</b> obrigatório, com a opção “não consegui ler” e um motivo. Para fechar o movimento, todos os veículos que pedem roleta precisam ter a leitura (ou o motivo).</p>
           <div className="filtro"><span>Motivos de “não consegui ler”</span>
             <ListaEditavel tipo="texto" itens={c.motivos_roleta_nao_lida} max={20} placeholder="Novo motivo" aoMudar={(v) => set('motivos_roleta_nao_lida', v)} testid="motivos-roleta" />
           </div>
@@ -213,14 +216,8 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
           <ListaEditavel tipo="numero" itens={c.atalhos_arla} max={8} placeholder="Litros (ex.: 15)" aoMudar={(v) => set('atalhos_arla', v)} testid="atalhos-arla" />
         </div>
       )}
-      {id === 'diesel' ? (
-        <p className="text-sm text-muted">O diesel é sempre pedido e obrigatório: é a base dos totais e do alerta de tanque cheio. Dá para trocar o nome (ex.: “Combustível (L)”).</p>
-      ) : (
-        <>
-          <Liga rotulo="Campo ligado" dica="Desligado, deixa de ser pedido" valor={campo.ativo} aoMudar={(v) => mudar({ ativo: v })} testid="cfg-sis-ativo" />
-          {!campo.ativo && <p className="rounded-[var(--r-sm)] border-l-4 border-bad bg-[color-mix(in_srgb,var(--bad)_9%,var(--surface))] p-3 text-sm">{info.desligar} O histórico já gravado continua.</p>}
-        </>
-      )}
+      <Liga rotulo="Campo ligado" dica="Desligado, deixa de ser pedido" valor={campo.ativo} aoMudar={(v) => mudar({ ativo: v })} testid="cfg-sis-ativo" />
+      {!campo.ativo && <p className="rounded-[var(--r-sm)] border-l-4 border-bad bg-[color-mix(in_srgb,var(--bad)_9%,var(--surface))] p-3 text-sm">{info.desligar} O histórico já gravado continua.</p>}
     </div>
   );
 }

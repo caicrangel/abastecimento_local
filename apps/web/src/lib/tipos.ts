@@ -125,7 +125,9 @@ export interface Abastecimento {
   usuario_id: string;
   abastecedor: string;
   arla_l: number | null;
-  diesel_l: number;
+  diesel_l: number | null;
+  /** Combustível pedido para o veículo (ou já gravado). */
+  usa_diesel?: boolean;
   odometro_km: number | null;
   extras?: Record<string, number | string | boolean>;
   tem_foto: boolean;

@@ -26,23 +26,24 @@ interface Alerta {
 }
 
 async function totaisPorMovimento(ids: string[]) {
-  if (!ids.length) return new Map<string, { diesel: number; arla: number; abastecidos: number; passageiros: number; com_passageiros: number }>();
-  const ab = await prisma.abastecimentos.groupBy({ by: ['movimento_id'], where: { movimento_id: { in: ids } }, _sum: { diesel_l: true, arla_l: true }, _count: { _all: true } });
+  if (!ids.length) return new Map<string, { diesel: number; arla: number; abastecidos: number; com_diesel: number; passageiros: number; com_passageiros: number }>();
+  const ab = await prisma.abastecimentos.groupBy({ by: ['movimento_id'], where: { movimento_id: { in: ids } }, _sum: { diesel_l: true, arla_l: true }, _count: { _all: true, diesel_l: true } });
   const ps = await prisma.movimento_veiculos.groupBy({ by: ['movimento_id'], where: { movimento_id: { in: ids }, passageiros: { not: null } }, _sum: { passageiros: true }, _count: { _all: true } });
-  const m = new Map<string, { diesel: number; arla: number; abastecidos: number; passageiros: number; com_passageiros: number }>();
-  for (const id of ids) m.set(id, { diesel: 0, arla: 0, abastecidos: 0, passageiros: 0, com_passageiros: 0 });
-  for (const a of ab) Object.assign(m.get(a.movimento_id)!, { diesel: num(a._sum.diesel_l) ?? 0, arla: num(a._sum.arla_l) ?? 0, abastecidos: a._count._all });
+  const m = new Map<string, { diesel: number; arla: number; abastecidos: number; com_diesel: number; passageiros: number; com_passageiros: number }>();
+  for (const id of ids) m.set(id, { diesel: 0, arla: 0, abastecidos: 0, com_diesel: 0, passageiros: 0, com_passageiros: 0 });
+  for (const a of ab) Object.assign(m.get(a.movimento_id)!, { diesel: num(a._sum.diesel_l) ?? 0, arla: num(a._sum.arla_l) ?? 0, abastecidos: a._count._all, com_diesel: a._count.diesel_l });
   for (const p of ps) Object.assign(m.get(p.movimento_id)!, { passageiros: p._sum.passageiros ?? 0, com_passageiros: p._count._all });
   return m;
 }
 
-function indicadores(t: { diesel: number; arla: number; abastecidos: number; passageiros: number; com_passageiros: number }) {
+function indicadores(t: { diesel: number; arla: number; abastecidos: number; com_diesel: number; passageiros: number; com_passageiros: number }) {
   return {
     diesel_l: Math.round(t.diesel * 10) / 10,
     arla_l: Math.round(t.arla * 10) / 10,
     arla_pct: t.diesel ? (t.arla / t.diesel) * 100 : null,
     passageiros: t.passageiros,
-    diesel_medio: t.abastecidos ? t.diesel / t.abastecidos : null,
+    // média só entre os lançamentos com combustível informado
+    diesel_medio: t.com_diesel ? t.diesel / t.com_diesel : null,
     passageiros_por_veiculo: t.com_passageiros ? t.passageiros / t.com_passageiros : null,
   };
 }
@@ -140,13 +141,13 @@ export async function dashboardRotas(app: FastifyInstance) {
     const atual = indicadores(totais.get(mov.id)!);
     let comparacao = null;
     if (anteriores.length) {
-      const soma = { diesel: 0, arla: 0, abastecidos: 0, passageiros: 0, com_passageiros: 0 };
+      const soma = { diesel: 0, arla: 0, abastecidos: 0, com_diesel: 0, passageiros: 0, com_passageiros: 0 };
       for (const a of anteriores) {
         const t = totais.get(a.id)!;
         for (const k of Object.keys(soma) as (keyof typeof soma)[]) soma[k] += t[k];
       }
       const n = anteriores.length;
-      const media = indicadores({ diesel: soma.diesel / n, arla: soma.arla / n, abastecidos: soma.abastecidos / n, passageiros: soma.passageiros / n, com_passageiros: soma.com_passageiros / n });
+      const media = indicadores({ diesel: soma.diesel / n, arla: soma.arla / n, abastecidos: soma.abastecidos / n, com_diesel: soma.com_diesel / n, passageiros: soma.passageiros / n, com_passageiros: soma.com_passageiros / n });
       comparacao = { movimentos: n, ...media };
     }
 

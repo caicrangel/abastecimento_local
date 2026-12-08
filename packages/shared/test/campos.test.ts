@@ -25,12 +25,16 @@ describe('campos do lançamento', () => {
     expect(comCamposEfetivos(cfg, onibus).usa_arla).toBe(false);
   });
 
-  it('diesel não desliga e roleta continua obrigatória', () => {
+  it('diesel e roleta também podem ser desligados, opcionais e restritos a tipos', () => {
     const cfg = mesclarConfig(CONFIG_PADRAO, {
-      campos_sistema: { ...CAMPOS_SISTEMA_PADRAO, diesel: { ...CAMPOS_SISTEMA_PADRAO.diesel, ativo: false, obrigatorio: false, tipos_veiculo: ['APOIO'] }, roleta: { ...CAMPOS_SISTEMA_PADRAO.roleta, obrigatorio: false } },
+      campos_sistema: { ...CAMPOS_SISTEMA_PADRAO, diesel: { ...CAMPOS_SISTEMA_PADRAO.diesel, obrigatorio: false, tipos_veiculo: ['APOIO'] }, roleta: { ...CAMPOS_SISTEMA_PADRAO.roleta, obrigatorio: false } },
     });
-    expect(cfg.campos_sistema.diesel).toMatchObject({ ativo: true, obrigatorio: true, tipos_veiculo: [] });
-    expect(cfg.campos_sistema.roleta.obrigatorio).toBe(true);
+    expect(cfg.campos_sistema.diesel).toMatchObject({ ativo: true, obrigatorio: false, tipos_veiculo: ['APOIO'] });
+    expect(pedeCampo(cfg, 'diesel', onibus)).toBe(false);
+    expect(exigeCampo(cfg, 'roleta', onibus)).toBe(false);
+    expect(pedeCampo(cfg, 'roleta', onibus)).toBe(true);
+    const off = mesclarConfig(CONFIG_PADRAO, { campos_sistema: { ...CAMPOS_SISTEMA_PADRAO, diesel: { ...CAMPOS_SISTEMA_PADRAO.diesel, ativo: false } } });
+    expect(pedeCampo(off, 'diesel', maquina)).toBe(false);
     expect(configSchema.safeParse(cfg).success).toBe(true);
   });
 
@@ -53,6 +57,14 @@ describe('campos do lançamento', () => {
     const base = { diesel: 100, arla: null, usaArla: true, tanqueDiesel: 300, tanqueArla: 40, dieselAltoPct: 95 };
     expect(validarVolumes(base).erros.arla).toBeTruthy();
     expect(validarVolumes({ ...base, arlaOpcional: true }).erros.arla).toBeUndefined();
+  });
+
+  it('diesel opcional ou não pedido aceita vazio; pedido e obrigatório não', () => {
+    const base = { diesel: null, arla: 0, usaArla: true, tanqueDiesel: 300, tanqueArla: 40, dieselAltoPct: 95 };
+    expect(validarVolumes(base).erros.diesel).toBeTruthy();
+    expect(validarVolumes({ ...base, dieselOpcional: true }).erros.diesel).toBeUndefined();
+    expect(validarVolumes({ ...base, usaDiesel: false }).erros.diesel).toBeUndefined();
+    expect(validarVolumes({ ...base, diesel: 500, dieselOpcional: true }).erros.diesel).toBeTruthy();
   });
 });
 

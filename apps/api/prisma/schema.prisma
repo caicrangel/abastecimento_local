@@ -143,7 +143,7 @@ model abastecimentos {
   veiculo_id             String    @db.Uuid
   usuario_id             String    @db.Uuid
   arla_l                 Decimal?  @db.Decimal(5, 1)
-  diesel_l               Decimal   @db.Decimal(6, 1)
+  diesel_l               Decimal?  @db.Decimal(6, 1)
   odometro_km            Int?
   foto_path              String
   foto_bytes             Int?

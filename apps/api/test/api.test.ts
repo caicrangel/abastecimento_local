@@ -692,13 +692,13 @@ describe('campos do lançamento configuráveis', () => {
         foto: { ...cs.foto, obrigatorio: false },
         km: { ...cs.km, ativo: true, obrigatorio: true },
         arla: { ...cs.arla, ativo: false },
-        diesel: { ...cs.diesel, ativo: false, rotulo: 'Combustível (L)' },
+        diesel: { ...cs.diesel, rotulo: 'Combustível (L)' },
       },
     });
     expect(r.statusCode, r.body).toBe(200);
     const pub = (await get('/api/configuracoes/publico', marcos)).json();
     const pcs = pub.campos_sistema ?? pub.config?.campos_sistema;
-    if (pcs) expect(pcs.diesel).toMatchObject({ ativo: true, obrigatorio: true, rotulo: 'Combustível (L)' });
+    expect(pcs.diesel).toMatchObject({ ativo: true, obrigatorio: true, rotulo: 'Combustível (L)' });
 
     const [v] = await criarVeiculos(1);
     await abrir();
@@ -710,5 +710,33 @@ describe('campos do lançamento configuráveis', () => {
     expect(salvo.odometro_km).toBe(98765);
     expect(salvo.arla_l).toBeNull();
     expect(salvo.foto_path).toBe('REMOVIDA');
+  });
+
+  it('diesel desligado e roleta opcional: lança sem os dois e o movimento fecha', async () => {
+    const cs = (await get('/api/configuracoes', admin)).json().config.campos_sistema;
+    const r = await put('/api/configuracoes', admin, {
+      campos_sistema: { ...cs, diesel: { ...cs.diesel, ativo: false }, roleta: { ...cs.roleta, obrigatorio: false } },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const [v] = await criarVeiculos(1);
+    const mov = await abrir();
+    const ok = await lancar(app, marcos, { veiculo_id: v.id, arla_l: 0, diesel_l: 50 });
+    expect(ok.statusCode, ok.body).toBe(201);
+    const salvo = await prisma.abastecimentos.findUniqueOrThrow({ where: { id: ok.json().id } });
+    expect(salvo.diesel_l).toBeNull();
+    expect(ok.json()).toMatchObject({ diesel_l: null, usa_diesel: false, roleta: null });
+    const f = await post(`/api/movimentos/${mov.id}/fechar`, admin);
+    expect(f.statusCode, f.body).toBe(200);
+  });
+
+  it('diesel opcional aceita vazio; obrigatório recusa', async () => {
+    const [v1, v2] = await criarVeiculos(2);
+    await abrir();
+    expect((await lancar(app, marcos, { veiculo_id: v1.id, roleta: 1, arla_l: 0 })).statusCode).toBe(400);
+    const cs = (await get('/api/configuracoes', admin)).json().config.campos_sistema;
+    await put('/api/configuracoes', admin, { campos_sistema: { ...cs, diesel: { ...cs.diesel, obrigatorio: false } } });
+    const ok = await lancar(app, marcos, { veiculo_id: v2.id, roleta: 1, arla_l: 0 });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().diesel_l).toBeNull();
   });
 });

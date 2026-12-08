@@ -22,6 +22,7 @@ const ROTULO_ACAO: Record<string, string> = {
 
 export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const { admin, conferente, usuario, config } = useApp();
+  const cs = config.campos_sistema;
   const estado = useEstado();
   const q = useQuery({ queryKey: ['abastecimento', id], queryFn: () => api<Abastecimento>(`/api/abastecimentos/${id}`) });
   const [modo, setModo] = useState<'ver' | 'corrigir' | 'excluir'>('ver');
@@ -49,18 +50,18 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
                 <img src={`/api/fotos/${a.id}`} alt={`Odômetro do ${a.numero_ordem}`} className="w-full rounded-[var(--r-sm)] border border-line bg-surface-2 object-contain max-h-80" />
               </button>
             ) : (
-              <div className="rounded-[var(--r-sm)] border border-dashed border-line p-6 text-center text-muted">Foto removida pela retenção</div>
+              <div className="rounded-[var(--r-sm)] border border-dashed border-line p-6 text-center text-muted">Sem foto</div>
             )}
           </div>
           <div className="flex flex-col gap-3">
             <dl className="grid grid-cols-2 gap-3">
-              <Info rotulo="Diesel"><span className="num text-xl">{formatLitros(a.diesel_l)} L</span></Info>
-              {a.usa_arla && <Info rotulo="ARLA"><span className="num text-xl">{formatLitros(a.arla_l)} L</span></Info>}
-              {a.usa_roleta && <Info rotulo="Roleta">{a.roleta !== null ? formatInteiro(a.roleta) : `Não lida: ${a.roleta_nao_lida_motivo ?? ''}`}</Info>}
+              {(a.usa_diesel ?? true) && <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(a.diesel_l)}</span></Info>}
+              {a.usa_arla && <Info rotulo={cs.arla.rotulo}><span className="num text-xl">{formatLitros(a.arla_l)}</span></Info>}
+              {a.usa_roleta && <Info rotulo={cs.roleta.rotulo}>{a.roleta !== null ? formatInteiro(a.roleta) : a.roleta_nao_lida_motivo ? `Não lida: ${a.roleta_nao_lida_motivo}` : '—'}</Info>}
               {a.usa_roleta && <Info rotulo="Anterior / Δ">{a.roleta_anterior !== null ? formatInteiro(a.roleta_anterior) : '—'} / {a.passageiros !== null ? formatInteiro(a.passageiros) : '—'}{a.movimentos_acumulados && a.movimentos_acumulados > 1 ? ` (${a.movimentos_acumulados} mov.)` : ''}</Info>}
               <Info rotulo="Abastecedor">{a.abastecedor}</Info>
               <Info rotulo="Registrado">{formatDataHoraBR(a.registrado_em)}</Info>
-              {a.odometro_km !== null && <Info rotulo="Odômetro">{formatInteiro(a.odometro_km)} km</Info>}
+              {a.odometro_km !== null && <Info rotulo={cs.km.rotulo}>{formatInteiro(a.odometro_km)}</Info>}
               <InfoExtras campos={config.campos_extras} valores={a.extras} />
             </dl>
             {!!a.flags.length && <Flags flags={a.flags} />}
@@ -128,7 +129,9 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   };
   const toast = useToast();
   const qc = useQueryClient();
-  const [diesel, setDiesel] = useState(String(a.diesel_l).replace('.', ','));
+  const cs = config.campos_sistema;
+  const usaDiesel = a.usa_diesel ?? true;
+  const [diesel, setDiesel] = useState(a.diesel_l !== null ? String(a.diesel_l).replace('.', ',') : '');
   const [arla, setArla] = useState(a.arla_l !== null ? String(a.arla_l).replace('.', ',') : '');
   const [leitura, setLeitura] = useState<EstadoLeitura>(leituraVazia(a.roleta !== null ? String(a.roleta) : ''));
   const [just, setJust] = useState('');
@@ -138,7 +141,8 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
       const ex = checarExtrasForm(config.campos_extras, a.tipo, extras);
       setErrosExtras(ex.erros);
       if (Object.keys(ex.erros).length) throw new Error(Object.values(ex.erros)[0]);
-      const corpo: Record<string, unknown> = { diesel_l: parseDecimalBR(diesel), justificativa: just || null, extras: ex.valores };
+      const corpo: Record<string, unknown> = { justificativa: just || null, extras: ex.valores };
+      if (usaDiesel) corpo.diesel_l = diesel.trim() ? parseDecimalBR(diesel) : null;
       if (a.usa_arla) corpo.arla_l = parseDecimalBR(arla);
       if (a.usa_roleta) Object.assign(corpo, camposLeitura(leitura));
       // a foto vai primeiro: se ela falhar, nada dos dados muda
@@ -159,17 +163,19 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   });
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-      <Campo rotulo={`Diesel (L) — tanque ${formatLitros(a.tanque_diesel_l)} L`} htmlFor="c-diesel">
-        <input id="c-diesel" className="input input-grande" inputMode="decimal" value={diesel} onChange={(e) => setDiesel(e.target.value)} data-testid="corrigir-diesel" />
-      </Campo>
+      {usaDiesel && (
+        <Campo rotulo={`${cs.diesel.rotulo} — tanque ${formatLitros(a.tanque_diesel_l)} L`} htmlFor="c-diesel">
+          <input id="c-diesel" className="input input-grande" inputMode="decimal" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(e) => setDiesel(e.target.value)} data-testid="corrigir-diesel" />
+        </Campo>
+      )}
       {a.usa_arla && (
-        <Campo rotulo="ARLA (L)" htmlFor="c-arla">
-          <input id="c-arla" className="input input-grande" inputMode="decimal" value={arla} onChange={(e) => setArla(e.target.value)} />
+        <Campo rotulo={cs.arla.rotulo} htmlFor="c-arla">
+          <input id="c-arla" className="input input-grande" inputMode="decimal" placeholder={cs.arla.exemplo || undefined} value={arla} onChange={(e) => setArla(e.target.value)} />
         </Campo>
       )}
       {a.usa_roleta && <CampoRoleta id="c-roleta" l={leitura} set={setLeitura} anterior={a.roleta_anterior} />}
       <div>
-        <span className="campo-label">Foto do odômetro</span>
+        <span className="campo-label">{cs.foto.rotulo}</span>
         <input type="file" accept="image/*" capture="environment" className="sr-only" id="c-foto" onChange={(e) => { void aoFoto(e.target.files?.[0]); e.target.value = ''; }} data-testid="corrigir-foto" />
         <div className="flex gap-3 items-center">
           {fotoUrl ? (

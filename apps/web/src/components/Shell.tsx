@@ -6,7 +6,7 @@ import { useEstado } from '../lib/dados';
 import { doUsuario, fila, type ItemFila } from '../lib/fila';
 import { sair } from '../lib/sessao';
 import { preferencias, type TemaAparelho } from '../lib/tema';
-import { IcAjustes, IcCalendario, IcEnvio, IcGrafico, IcLista, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
+import { IcAjustes, IcCalendario, IcEnvio, IcGrafico, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
 import { Sheet } from './Sheet';
 
 // O abastecedor trabalha todo no Painel (quadro → lançar / não abasteceu); Resumo é só informativo.
@@ -71,14 +71,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <Ic tamanho={20} /> {rotulo}
             </NavLink>
           ))}
-          {admin && (
-            <>
-              <div className="nav-grupo">Pessoal</div>
-              <NavLink to="/meus" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-                <IcLista tamanho={20} /> Meus lançamentos
-              </NavLink>
-            </>
-          )}
         </nav>
         <button className="mt-auto flex items-center gap-3 rounded-[var(--r-sm)] p-2 text-left hover:bg-surface-2 transition-colors" onClick={() => setMenu(true)}>
           <span className="grid place-items-center w-9 h-9 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_22%,var(--surface))] font-bold text-sm">{iniciais}</span>

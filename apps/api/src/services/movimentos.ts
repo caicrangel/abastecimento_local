@@ -11,6 +11,7 @@ import {
   FLAGS,
   verificarFechamento,
   type Config,
+  exigeCampo,
   pedeCampo,
 } from '@cbh/shared';
 import { prisma, type Tx } from '../db';
@@ -104,6 +105,10 @@ export async function processarLeitura(
     return { roleta: null, roleta_anterior: null, passageiros: null, movimentos_acumulados: null, roleta_nao_lida_motivo: null, roleta_flags: [] };
   }
   const motivoNaoLida = d.roleta_nao_lida_motivo?.trim() || null;
+  if ((d.roleta === null || d.roleta === undefined) && !motivoNaoLida && !cfg.campos_sistema.roleta.obrigatorio) {
+    // roleta opcional deixada em branco
+    return { roleta: null, roleta_anterior: null, passageiros: null, movimentos_acumulados: null, roleta_nao_lida_motivo: null, roleta_flags: [] };
+  }
   if ((d.roleta === null || d.roleta === undefined) && !motivoNaoLida) {
     throw erro(422, 'ROLETA_OBRIGATORIA', `Anote a roleta do ${veiculo.numero_ordem} ou marque "Não consegui ler a roleta" com o motivo.`);
   }
@@ -202,7 +207,8 @@ export async function itensConferencia(tx: Tx, movimentoId: string) {
     numero_ordem: l.veiculo.numero_ordem,
     situacao: l.situacao,
     na_lista: l.na_lista,
-    usa_roleta: pedeCampo(cfg, 'roleta', l.veiculo),
+    // o fechamento só cobra a leitura quando a roleta é obrigatória
+    usa_roleta: exigeCampo(cfg, 'roleta', l.veiculo),
     roleta: num(l.roleta),
     roleta_nao_lida_motivo: l.roleta_nao_lida_motivo,
     ciencia_em: l.ciencia_em,
@@ -498,11 +504,11 @@ export async function marcarLote(
       include: { veiculo: true },
     });
     const porVeiculo = new Map(linhas.map((l) => [l.veiculo_id, l]));
-    // roleta obrigatória em todos os itens: um faltando recusa o lote inteiro
+    // roleta obrigatória (se configurada assim) em todos os itens: um faltando recusa o lote inteiro
     const faltando = d.itens
       .filter((i) => {
         const l = porVeiculo.get(i.veiculo_id);
-        return l && l.situacao === 'PENDENTE' && pedeCampo(cfg, 'roleta', l.veiculo) && (i.roleta === null || i.roleta === undefined);
+        return l && l.situacao === 'PENDENTE' && exigeCampo(cfg, 'roleta', l.veiculo) && (i.roleta === null || i.roleta === undefined);
       })
       .map((i) => ({ veiculo_id: i.veiculo_id, numero_ordem: porVeiculo.get(i.veiculo_id)!.veiculo.numero_ordem }));
     if (faltando.length) {

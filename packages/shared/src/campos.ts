@@ -5,7 +5,7 @@ import type { CampoExtra } from './extras';
 /**
  * Campos do lançamento: os do sistema (alimentam cálculos e relatórios) e os criados pelo admin
  * (campos_extras) formam uma lista só, na ordem de `ordem_campos`. Os do sistema podem ser renomeados,
- * reordenados, restritos a tipos de veículo e desligados; o tipo de dado deles não muda.
+ * reordenados, restritos a tipos de veículo, opcionais e desligados; o tipo de dado deles não muda.
  */
 export const CAMPOS_SISTEMA = ['roleta', 'foto', 'arla', 'diesel', 'km'] as const;
 export type CampoSistemaId = (typeof CAMPOS_SISTEMA)[number];
@@ -36,16 +36,22 @@ export const SIS = 'sis:';
 export const ordemCamposSchema = z.array(z.string().min(1).max(60)).max(40);
 
 /** O que cada campo do sistema alimenta (aparece na tela de configuração). */
-export const CAMPO_SISTEMA_INFO: Record<CampoSistemaId, { tipo: string; alimenta: string; desligar: string }> = {
+export const CAMPO_SISTEMA_INFO: Record<CampoSistemaId, { tipo: string; alimenta: string; desligar: string; opcional: string }> = {
   roleta: {
     tipo: 'Número inteiro',
     alimenta: 'Passageiros (Δ roleta), relatório SBE, alerta de salto e fechamento',
     desligar: 'Some do lançamento, do “não abastecido” e do fechamento. Passageiros e o relatório SBE ficam sem dados novos.',
+    opcional: 'Pode ficar em branco; o fechamento não cobra a leitura.',
   },
-  foto: { tipo: 'Foto', alimenta: 'Comprovação do lançamento (link da foto nos relatórios)', desligar: 'O lançamento deixa de pedir foto.' },
-  arla: { tipo: 'Litros', alimenta: 'Totais de ARLA e % do diesel', desligar: 'Os totais de ARLA ficam sem dados novos.' },
-  diesel: { tipo: 'Litros', alimenta: 'Combustível: totais, médias e alerta de tanque cheio. Não pode ser desligado', desligar: '' },
-  km: { tipo: 'Número inteiro', alimenta: 'Odômetro gravado no lançamento', desligar: 'O lançamento deixa de pedir o km.' },
+  foto: { tipo: 'Foto', alimenta: 'Comprovação do lançamento (link da foto nos relatórios)', desligar: 'O lançamento deixa de pedir foto.', opcional: '' },
+  arla: { tipo: 'Litros', alimenta: 'Totais de ARLA e % do diesel', desligar: 'Os totais de ARLA ficam sem dados novos.', opcional: '' },
+  diesel: {
+    tipo: 'Litros',
+    alimenta: 'Combustível: totais, médias e alerta de tanque cheio',
+    desligar: 'O lançamento deixa de pedir combustível; totais, médias e o alerta de tanque cheio ficam sem dados novos.',
+    opcional: 'Lançamentos sem combustível ficam fora dos totais e das médias.',
+  },
+  km: { tipo: 'Número inteiro', alimenta: 'Odômetro gravado no lançamento', desligar: 'O lançamento deixa de pedir o km.', opcional: '' },
 };
 
 export const CAMPOS_SISTEMA_PADRAO: CamposSistema = {
@@ -64,13 +70,9 @@ export function mesclarCamposSistema(base: CamposSistema, parcial?: Partial<Reco
   return normalizarCamposSistema(out);
 }
 
-/** Regras que não mudam: diesel sempre ligado, obrigatório e para todos; roleta é sempre obrigatória (ou “não consegui ler”). */
+/** Nada é travado: todos os campos (inclusive roleta e diesel) podem ser ligados, desligados e opcionais. */
 export function normalizarCamposSistema(c: CamposSistema): CamposSistema {
-  return {
-    ...c,
-    diesel: { ...c.diesel, ativo: true, obrigatorio: true, tipos_veiculo: [] },
-    roleta: { ...c.roleta, obrigatorio: true },
-  };
+  return c;
 }
 
 /** Ordem completa: a salva, sem ids desconhecidos, com os que faltarem no fim (campos novos entram por último). */
@@ -88,7 +90,6 @@ interface CfgCampos { campos_sistema: CamposSistema }
 
 /** O campo do sistema é pedido para este veículo? (campo ligado + tipo do veículo + cadastro do veículo para roleta/ARLA). */
 export function pedeCampo(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos): boolean {
-  if (id === 'diesel') return true;
   const c = cfg.campos_sistema[id];
   if (!c.ativo) return false;
   if (c.tipos_veiculo.length && !c.tipos_veiculo.includes(v.tipo as never)) return false;

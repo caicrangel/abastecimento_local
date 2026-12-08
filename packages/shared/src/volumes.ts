@@ -2,6 +2,10 @@ import { FLAGS } from './enums';
 
 export interface EntradaVolumes {
   diesel: number | null;
+  /** Diesel pedido para o veículo (padrão: sim). Não pedido: o valor é ignorado. */
+  usaDiesel?: boolean;
+  /** Diesel pedido mas opcional (vazio vale). */
+  dieselOpcional?: boolean;
   arla: number | null;
   usaArla: boolean;
   /** ARLA pedido mas opcional (vazio vale). Padrão: obrigatório. */
@@ -22,7 +26,11 @@ export function validarVolumes(e: EntradaVolumes): ResultadoVolumes {
   const erros: Record<string, string> = {};
   const avisos: string[] = [];
   const flags: string[] = [];
-  if (e.diesel === null || !Number.isFinite(e.diesel)) {
+  const usaDiesel = e.usaDiesel ?? true;
+  const dieselVazio = e.diesel === null || !Number.isFinite(e.diesel);
+  if (!usaDiesel || (dieselVazio && e.dieselOpcional)) {
+    // não pedido ou opcional em branco
+  } else if (e.diesel === null || !Number.isFinite(e.diesel)) {
     erros.diesel = 'Informe o diesel (L).';
   } else if (e.diesel <= 0) {
     erros.diesel = 'Diesel deve ser maior que zero.';

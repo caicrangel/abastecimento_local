@@ -11,7 +11,7 @@ import { exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type Dad
 export interface EntradaLancamento extends DadosLeitura {
   client_uuid: string;
   veiculo_id: string;
-  diesel_l: number | null;
+  diesel_l?: number | null;
   arla_l?: number | null;
   extras?: string | Record<string, unknown> | null;
   odometro_km?: number | null;
@@ -47,6 +47,7 @@ export async function serializarAbastecimento(id: string) {
     usa_roleta: pedeCampo(cfg, 'roleta', a.veiculo) || mv?.roleta != null || !!mv?.roleta_nao_lida_motivo,
     usa_arla: pedeCampo(cfg, 'arla', a.veiculo) || a.arla_l !== null,
     pede_km: pedeCampo(cfg, 'km', a.veiculo) || a.odometro_km !== null,
+    usa_diesel: pedeCampo(cfg, 'diesel', a.veiculo) || a.diesel_l !== null,
     usuario_id: a.usuario_id,
     abastecedor: a.usuario.nome,
     arla_l: num(a.arla_l),
@@ -95,8 +96,11 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   });
   if (linha?.situacao === 'ABASTECIDO') throw await mensagemJaLancado(m.id, veiculo.id);
 
+  const pedeDiesel = pedeCampo(cfg, 'diesel', veiculo);
   const vol = validarVolumes({
-    diesel: e.diesel_l,
+    diesel: e.diesel_l ?? null,
+    usaDiesel: pedeDiesel,
+    dieselOpcional: !cfg.campos_sistema.diesel.obrigatorio,
     arla: e.arla_l ?? null,
     usaArla: veiculo.usa_arla,
     arlaOpcional: !cfg.campos_sistema.arla.obrigatorio,
@@ -135,7 +139,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
           movimento_id: m.id,
           veiculo_id: veiculo.id,
           usuario_id: usuarioId,
-          diesel_l: arred1(e.diesel_l!),
+          diesel_l: pedeDiesel && e.diesel_l !== null && e.diesel_l !== undefined ? arred1(e.diesel_l) : null,
           arla_l: veiculo.usa_arla && e.arla_l !== null && e.arla_l !== undefined ? arred1(e.arla_l) : null,
           odometro_km: pedeKm ? e.odometro_km ?? null : null,
           foto_path: salvo.rel,
@@ -224,10 +228,14 @@ export async function corrigir(
     const mv = await tx.movimento_veiculos.findUniqueOrThrow({
       where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
     });
-    const diesel = e.diesel_l !== undefined ? e.diesel_l : Number(a.diesel_l);
+    const diesel = e.diesel_l !== undefined ? e.diesel_l : num(a.diesel_l);
     const arla = e.arla_l !== undefined ? e.arla_l : num(a.arla_l);
+    // campo desligado depois do lançamento: o valor já gravado continua valendo
+    const usaDiesel = pedeCampo(cfg, 'diesel', a.veiculo) || a.diesel_l !== null;
     const vol = validarVolumes({
       diesel,
+      usaDiesel,
+      dieselOpcional: !cfg.campos_sistema.diesel.obrigatorio,
       arla,
       usaArla: a.veiculo.usa_arla,
       arlaOpcional: !cfg.campos_sistema.arla.obrigatorio,
@@ -253,7 +261,7 @@ export async function corrigir(
     await tx.abastecimentos.update({
       where: { id },
       data: {
-        diesel_l: arred1(diesel!),
+        diesel_l: usaDiesel && diesel !== null ? arred1(diesel) : null,
         arla_l: a.veiculo.usa_arla && arla !== null ? arred1(arla) : null,
         odometro_km: e.odometro_km !== undefined ? e.odometro_km : a.odometro_km,
         flags,

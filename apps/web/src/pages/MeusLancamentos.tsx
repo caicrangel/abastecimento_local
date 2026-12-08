@@ -20,6 +20,7 @@ interface Resp {
 /** T11 — Meus lançamentos no movimento. */
 export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
   const { config } = useApp();
+  const cs = config.campos_sistema;
   const estado = useEstado();
   const qc = useQueryClient();
   const toast = useToast();
@@ -50,7 +51,7 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
   const noPlantao = !!estado.data?.corrige_no_plantao;
   const dentro = (iso: string) => noPlantao || (Date.now() - new Date(iso).getTime()) / 60_000 <= janela;
   const aberto_ = estado.data?.movimento?.status === 'ABERTO';
-  const totDiesel = lista.reduce((s, a) => s + a.diesel_l, 0);
+  const totDiesel = lista.reduce((s, a) => s + (a.diesel_l ?? 0), 0);
   const totArla = lista.reduce((s, a) => s + (a.arla_l ?? 0), 0);
 
   return (
@@ -86,9 +87,11 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
                 <div className="flex-1 min-w-0">
                   <p className="flex items-baseline gap-2"><span className="num text-2xl">{a.numero_ordem}</span> <span className="text-sm text-muted">{formatHoraBR(a.registrado_em)}</span></p>
                   <p className="text-sm text-muted truncate">
-                    Diesel <b className="text-fg">{formatLitros(a.diesel_l)}</b>
-                    {a.usa_arla && <> · ARLA <b className="text-fg">{formatLitros(a.arla_l)}</b></>}
-                    {a.usa_roleta && <> · Roleta <b className="text-fg">{a.roleta !== null ? formatInteiro(a.roleta) : 'não lida'}</b></>}
+                    {[
+                      (a.usa_diesel ?? true) && <span key="d">{cs.diesel.rotulo} <b className="text-fg">{formatLitros(a.diesel_l)}</b></span>,
+                      a.usa_arla && <span key="a">{cs.arla.rotulo} <b className="text-fg">{formatLitros(a.arla_l)}</b></span>,
+                      a.usa_roleta && <span key="r">{cs.roleta.rotulo} <b className="text-fg">{a.roleta !== null ? formatInteiro(a.roleta) : a.roleta_nao_lida_motivo ? 'não lida' : '—'}</b></span>,
+                    ].filter(Boolean).flatMap((el, i) => (i ? [' · ', el] : [el]))}
                   </p>
                 </div>
                 {pode ? (

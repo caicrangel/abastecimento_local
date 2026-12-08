@@ -138,9 +138,12 @@ export function Lancar() {
   };
 
   const cs = config.campos_sistema;
+  const usaDiesel = !!veiculo && pedeCampo(config, 'diesel', veiculo);
   const volumes = veiculo
     ? validarVolumes({
         diesel: parseDecimalBR(diesel),
+        usaDiesel,
+        dieselOpcional: !cs.diesel.obrigatorio,
         arla: veiculo.usa_arla ? parseDecimalBR(arla) : null,
         usaArla: veiculo.usa_arla,
         arlaOpcional: !config.campos_sistema.arla.obrigatorio,
@@ -153,7 +156,8 @@ export function Lancar() {
   const validar = () => {
     if (!veiculo) return { veiculo: 'Escolha o veículo.' };
     const e: Record<string, string> = { ...(volumes?.erros ?? {}) };
-    if (veiculo.usa_roleta && !leituraValida(leitura, veiculo.ultima_roleta, config.roleta_salto_max)) {
+    const roletaEmBranco = !leitura.naoLida && !leitura.valor.trim();
+    if (veiculo.usa_roleta && !(roletaEmBranco && !cs.roleta.obrigatorio) && !leituraValida(leitura, veiculo.ultima_roleta, config.roleta_salto_max)) {
       e.roleta = leitura.naoLida ? 'Escolha o motivo de não ter lido.' : 'Anote a roleta (ou confirme a leitura).';
     }
     if (exigeCampo(config, 'foto', veiculo) && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
@@ -182,9 +186,9 @@ export function Lancar() {
     setEnviando(true);
     const campos: Record<string, string> = {
       veiculo_id: veiculo.veiculo_id,
-      diesel_l: diesel,
       registrado_em_aparelho: new Date().toISOString(),
     };
+    if (usaDiesel && diesel.trim()) campos.diesel_l = diesel;
     if (veiculo.usa_arla) campos.arla_l = arla;
     if (veiculo.usa_roleta) {
       const l = camposLeitura(leitura);
@@ -327,14 +331,14 @@ export function Lancar() {
                     </section>
                   ) : null;
                 case 'diesel':
-                  return (
+                  return usaDiesel ? (
                     <section key={idCampo}>
-                      <Campo rotulo={cs.diesel.rotulo} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
+                      <Campo rotulo={cs.diesel.obrigatorio ? cs.diesel.rotulo : `${cs.diesel.rotulo} (opcional)`} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
                         <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
                       </Campo>
                       {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
                     </section>
-                  );
+                  ) : null;
                 case 'km':
                   return pedeCampo(config, 'km', veiculo) ? (
                     <section key={idCampo}>
@@ -368,8 +372,8 @@ export function Lancar() {
         <Sheet aberto aoFechar={() => setConfirmar(false)} titulo={<>Confirmar <span className="num text-3xl">{veiculo.numero_ordem}</span></>} id="confirmar-lancamento">
           <dl className="grid grid-cols-2 gap-3 mb-4">
             {veiculo.usa_roleta && <Info rotulo={cs.roleta.rotulo}>{leitura.naoLida ? `Não lida (${leitura.motivoNaoLida})` : <span className="num text-xl">{formatInteiro(parseInteiro(leitura.valor))}</span>}</Info>}
-            {veiculo.usa_arla && <Info rotulo={cs.arla.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(arla))} L</span></Info>}
-            <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))} L</span></Info>
+            {veiculo.usa_arla && <Info rotulo={cs.arla.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(arla))}</span></Info>}
+            {usaDiesel && <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))}</span></Info>}
             {pedeCampo(config, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
             {pedeCampo(config, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
             <InfoExtras campos={config.campos_extras} valores={checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores} />

@@ -31,10 +31,10 @@ export function LoteSheet({ itens, movimentoId, aoFechar, aoRemover, aoConcluir 
         const v = roletas[i.veiculo_id] ?? '';
         const a = i.usa_roleta ? analisarLeitura(v, i.ultima_roleta, config.roleta_salto_max) : null;
         const sozinho = a?.tipo === 'menor' || a?.tipo === 'salto';
-        const ok = !i.usa_roleta || (a?.n !== null && !sozinho);
+        const ok = !i.usa_roleta || (a?.n !== null && !sozinho) || (!v.trim() && !config.campos_sistema.roleta.obrigatorio);
         return { i, v, a, sozinho, ok };
       }),
-    [itens, roletas, config.roleta_salto_max],
+    [itens, roletas, config.roleta_salto_max, config.campos_sistema.roleta.obrigatorio],
   );
   const n = itens.length;
   const pode = n > 0 && !!motivo && ciencia && linhas.every((l) => l.ok);
@@ -44,7 +44,7 @@ export function LoteSheet({ itens, movimentoId, aoFechar, aoRemover, aoConcluir 
     mutationFn: () =>
       api<Resultado>(`/api/movimentos/${movimentoId}/nao-abastecidos`, {
         method: 'POST',
-        json: { itens: linhas.map((l) => ({ veiculo_id: l.i.veiculo_id, roleta: l.i.usa_roleta ? Number(l.v) : undefined })), motivo_id: motivo, ciencia, observacao: obs || null },
+        json: { itens: linhas.map((l) => ({ veiculo_id: l.i.veiculo_id, roleta: l.i.usa_roleta && l.v.trim() ? Number(l.v) : undefined })), motivo_id: motivo, ciencia, observacao: obs || null },
       }),
     onSuccess: (r) => {
       qc.invalidateQueries();
