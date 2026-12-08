@@ -31,12 +31,14 @@ export function App() {
 
 /** Reenvio automático da fila local: a cada 5 s e quando a rede volta. */
 function ReenvioFila() {
+  const { usuario } = useApp();
+  const usuarioId = usuario?.id ?? '';
   const toast = useToast();
   const qc = useQueryClient();
   useEffect(() => {
     fila.carregar();
     const rodar = (forcar = false) =>
-      processarFila(forcar, (i) => {
+      processarFila(usuarioId, forcar, (i) => {
         toast(`${i.numero_ordem} enviado`, 'sucesso');
         qc.invalidateQueries();
       });
@@ -47,7 +49,7 @@ function ReenvioFila() {
       clearInterval(t);
       window.removeEventListener('online', online);
     };
-  }, [toast, qc]);
+  }, [toast, qc, usuarioId]);
   return null;
 }
 

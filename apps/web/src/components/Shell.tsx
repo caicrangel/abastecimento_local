@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { Link, NavLink } from 'react-router-dom';
 import { formatDataBR } from '@cbh/shared';
-import { api } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
-import { fila, type ItemFila } from '../lib/fila';
+import { doUsuario, fila, type ItemFila } from '../lib/fila';
+import { sair } from '../lib/sessao';
 import { preferencias, type TemaAparelho } from '../lib/tema';
 import { IcAjustes, IcBomba, IcCalendario, IcEnvio, IcGrafico, IcLista, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
 import { Sheet } from './Sheet';
@@ -25,7 +24,9 @@ const NAV_ADMIN = [
   { to: '/configuracoes', rotulo: 'Configurações', curto: 'Config.', Ic: IcAjustes },
 ];
 
+/** Itens da fila deste aparelho que são do usuário logado (outro usuário no mesmo aparelho não vê nem envia). */
 export function useFila() {
+  const { usuario } = useApp();
   const [itens, setItens] = useState<ItemFila[]>(fila.itens());
   useEffect(() => {
     const desfazer = fila.assinar(setItens);
@@ -33,7 +34,7 @@ export function useFila() {
       desfazer();
     };
   }, []);
-  return itens;
+  return itens.filter((i) => doUsuario(i, usuario?.id));
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -120,14 +121,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function MenuUsuario({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => void }) {
   const { usuario, admin } = useApp();
-  const qc = useQueryClient();
-  const navigate = useNavigate();
   const [tema, setTema] = useState<TemaAparelho>(preferencias.tema());
-  const sair = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
-    qc.clear();
-    qc.setQueryData(['me'], null);
-    navigate('/login');
+  const pendentesEnvio = useFila().filter((i) => i.status === 'aguardando').length;
+  const [confirmarSair, setConfirmarSair] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  const clicarSair = () => {
+    if (pendentesEnvio && !confirmarSair) return setConfirmarSair(true);
+    setSaindo(true);
+    void sair();
   };
   return (
     <Sheet aberto={aberto} aoFechar={aoFechar} titulo={usuario?.nome} id="menu">
@@ -150,7 +151,12 @@ function MenuUsuario({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => vo
         </fieldset>
         <Link className="btn btn-soft btn-block" to="/envios" onClick={aoFechar}><IcEnvio /> Pendências de envio</Link>
         <Link className="btn btn-soft btn-block" to="/trocar-senha" onClick={aoFechar}>Trocar senha</Link>
-        <button className="btn btn-ghost btn-block" onClick={sair} data-testid="sair"><IcSair /> Sair</button>
+        {confirmarSair && (
+          <p className="rounded-xl bg-bad/10 p-3 text-sm" data-testid="aviso-sair-pendentes">
+            Você tem <b>{pendentesEnvio}</b> lançamento(s) ainda não enviado(s). Eles ficam guardados neste aparelho e são enviados quando você entrar de novo. Toque em <b>Sair</b> outra vez para confirmar.
+          </p>
+        )}
+        <button className="btn btn-ghost btn-block" onClick={clicarSair} disabled={saindo} data-testid="sair"><IcSair /> {saindo ? 'Saindo…' : 'Sair'}</button>
       </div>
     </Sheet>
   );

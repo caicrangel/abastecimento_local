@@ -28,6 +28,9 @@ declare module 'fastify' {
 }
 
 export async function criarSessao(req: FastifyRequest, reply: FastifyReply, usuarioId: string) {
+  // entrar de novo no mesmo aparelho descarta a sessão anterior dele (não fica token órfão valendo)
+  const antigo = req.cookies[COOKIE];
+  if (antigo) await prisma.sessoes.deleteMany({ where: { id: hashToken(antigo) } });
   const token = novoToken();
   const expira = new Date(Date.now() + env.SESSAO_HORAS * 3600_000);
   await prisma.sessoes.create({
@@ -51,7 +54,15 @@ export async function criarSessao(req: FastifyRequest, reply: FastifyReply, usua
 export async function encerrarSessao(req: FastifyRequest, reply: FastifyReply) {
   const token = req.cookies[COOKIE];
   if (token) await prisma.sessoes.deleteMany({ where: { id: hashToken(token) } });
-  reply.clearCookie(COOKIE, { path: '/' });
+  reply.clearCookie(COOKIE, { path: '/', httpOnly: true, sameSite: 'strict', secure: env.COOKIE_SECURE });
+  // limpa o cache HTTP do navegador (fotos e páginas) — vale em HTTPS
+  reply.header('Clear-Site-Data', '"cache"');
+}
+
+/** Encerra as outras sessões do usuário (troca de senha): só o aparelho atual continua. */
+export async function encerrarOutrasSessoes(req: FastifyRequest, usuarioId: string) {
+  const token = req.cookies[COOKIE];
+  await prisma.sessoes.deleteMany({ where: { usuario_id: usuarioId, ...(token ? { NOT: { id: hashToken(token) } } : {}) } });
 }
 
 export async function authPlugin(app: FastifyInstance) {

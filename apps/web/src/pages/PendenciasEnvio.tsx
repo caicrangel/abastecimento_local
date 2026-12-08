@@ -3,15 +3,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { fila, processarFila } from '../lib/fila';
 import { useFila } from '../components/Shell';
 import { useToast } from '../components/Toast';
+import { useApp } from '../lib/contexto';
 import { IcEnvio, IcLixo } from '../components/Icones';
 
 /** Fila local de lançamentos aguardando envio (rede instável). */
 export function PendenciasEnvio() {
   const itens = useFila();
+  const { usuario } = useApp();
   const toast = useToast();
   const qc = useQueryClient();
   const tentar = async () => {
-    await processarFila(true, (i) => toast(`${i.numero_ordem} enviado`, 'sucesso'));
+    await processarFila(usuario?.id ?? '', true, (i) => toast(`${i.numero_ordem} enviado`, 'sucesso'));
     qc.invalidateQueries();
   };
   return (

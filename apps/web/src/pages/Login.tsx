@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import type { Usuario } from '../lib/tipos';
+import { avisarEntrada } from '../lib/sessao';
 
 export function Login() {
   const { config } = useApp();
@@ -21,6 +22,7 @@ export function Login() {
     try {
       const u = await api<Usuario>('/api/auth/login', { method: 'POST', json: { login, senha } });
       qc.setQueryData(['me'], u);
+      avisarEntrada();
       await qc.invalidateQueries({ queryKey: ['config-publica'] });
       nav('/', { replace: true });
     } catch (e) {

@@ -53,11 +53,20 @@ export async function construirApp(opts: { logger?: boolean } = {}) {
   const aqui = path.dirname(fileURLToPath(import.meta.url));
   const publico = env.PUBLIC_DIR || [path.join(aqui, '../public'), path.join(aqui, '../../web/dist')].find((p) => existsSync(p));
   if (publico && existsSync(publico)) {
-    await app.register(fastifyStatic, { root: publico, wildcard: false, index: ['index.html'] });
+    await app.register(fastifyStatic, {
+      root: publico,
+      wildcard: false,
+      index: ['index.html'],
+      setHeaders: (res, caminho) => {
+        // a página nunca fica guardada (nem no "voltar" do navegador): sempre confere a sessão no servidor
+        if (caminho.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+        else if (caminho.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.status(404).send({ erro: 'NAO_ENCONTRADO', mensagem: 'Rota não encontrada.' });
       if (req.method !== 'GET') return reply.status(404).send();
-      reply.header('Cache-Control', 'no-cache');
+      reply.header('Cache-Control', 'no-store');
       return reply.sendFile('index.html');
     });
   } else {

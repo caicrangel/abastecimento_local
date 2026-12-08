@@ -3,8 +3,11 @@ import { loginSchema, trocarSenhaSchema } from '@cbh/shared';
 import { prisma } from '../db';
 import { erro } from '../lib/erros';
 import { hashSenha, verificarSenha } from '../lib/senha';
+
+// login inexistente também gasta o tempo de um argon2 (não dá para descobrir logins pelo tempo de resposta)
+const HASH_FALSO = hashSenha('senha-que-nao-existe-' + Math.random());
 import { auditar } from '../lib/auditoria';
-import { criarSessao, encerrarSessao, limparFalhas, loginBloqueado, registrarFalha, usuarioDe } from '../plugins/auth';
+import { criarSessao, encerrarOutrasSessoes, encerrarSessao, limparFalhas, loginBloqueado, registrarFalha, usuarioDe } from '../plugins/auth';
 
 export async function authRotas(app: FastifyInstance) {
   app.post('/api/auth/login', { config: { publico: true } }, async (req, reply) => {
@@ -13,7 +16,8 @@ export async function authRotas(app: FastifyInstance) {
     const min = loginBloqueado(chave);
     if (min) throw erro(429, 'MUITAS_TENTATIVAS', `Muitas tentativas. Tente de novo em ${min} min.`);
     const u = await prisma.usuarios.findUnique({ where: { login } });
-    if (!u || !(await verificarSenha(u.senha_hash, senha))) {
+    const confere = await verificarSenha(u?.senha_hash ?? (await HASH_FALSO), senha);
+    if (!u || !confere) {
       registrarFalha(chave);
       throw erro(401, 'CREDENCIAIS_INVALIDAS', 'Usuário ou senha incorretos.');
     }
@@ -41,6 +45,7 @@ export async function authRotas(app: FastifyInstance) {
     if (!(await verificarSenha(db.senha_hash, senha_atual))) throw erro(400, 'VALIDACAO', 'A senha atual está incorreta.', { campos: { senha_atual: 'Incorreta' } });
     if (senha_atual === nova_senha) throw erro(400, 'VALIDACAO', 'A nova senha precisa ser diferente da atual.', { campos: { nova_senha: 'Igual à atual' } });
     await prisma.usuarios.update({ where: { id: u.id }, data: { senha_hash: await hashSenha(nova_senha), trocar_senha: false } });
+    await encerrarOutrasSessoes(req, u.id);
     await auditar(prisma, { entidade: 'usuario', entidade_id: u.id, acao: 'TROCAR_SENHA', usuario_id: u.id });
     return { ok: true };
   });

@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CONFIG_PADRAO, configPublica, type Aparencia } from '@cbh/shared';
 import { api, aoErroGlobal } from './api';
 import { aplicarAparencia, aoMudarEsquemaDoSistema } from './tema';
+import { irParaLogin, vigiarSessao } from './sessao';
 import type { ConfigApp, Usuario } from './tipos';
 
 interface Ctx {
@@ -23,7 +24,10 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
   const me = useQuery({
     queryKey: ['me'],
     queryFn: () => api<Usuario>('/api/auth/me').catch(() => null),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    // confere a sessão ao voltar para o app e de minuto em minuto (usuário inativado, senha resetada, sessão vencida)
+    refetchOnWindowFocus: 'always',
+    refetchInterval: 60_000,
   });
   const usuario = me.data ?? null;
   const aparenciaPublica = useQuery({
@@ -52,10 +56,21 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
     return aoMudarEsquemaDoSistema(ap);
   }, [config.aparencia]);
 
+  useEffect(() => vigiarSessao(), []);
+
+  // sessão perdida no meio do uso: recomeça a página na tela de login (nada do usuário fica na memória)
+  const idAtual = useRef<string | null>(null);
+  useEffect(() => {
+    if (me.isLoading) return;
+    const id = usuario?.id ?? null;
+    if (idAtual.current && idAtual.current !== id) irParaLogin();
+    idAtual.current = id;
+  }, [usuario?.id, me.isLoading]);
+
   useEffect(
     () =>
       aoErroGlobal((e) => {
-        if (e.codigo === 'NAO_AUTENTICADO') qc.setQueryData(['me'], null);
+        if (e.codigo === 'NAO_AUTENTICADO' && idAtual.current) irParaLogin();
         if (e.codigo === 'TROCAR_SENHA') qc.invalidateQueries({ queryKey: ['me'] });
       }),
     [qc],

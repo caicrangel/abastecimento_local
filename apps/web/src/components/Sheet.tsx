@@ -15,9 +15,24 @@ interface Props {
 /** Folha (bottom sheet) no celular; diálogo centralizado no tablet/computador. */
 export function Sheet({ aberto, aoFechar, titulo, children, largo, rodape, id }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  // a função de fechar muda a cada render do pai: guardada num ref para o efeito abaixo
+  // rodar só ao abrir/fechar (senão o foco voltava para a janela a cada tecla digitada)
+  const fecharRef = useRef(aoFechar);
+  fecharRef.current = aoFechar;
   useEffect(() => {
     if (!aberto) return;
-    const tecla = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar();
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') fecharRef.current();
+      // Tab fica dentro da janela
+      if (e.key === 'Tab' && ref.current) {
+        const foc = ref.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        if (!foc.length) return;
+        const prim = foc[0];
+        const ult = foc[foc.length - 1];
+        if (e.shiftKey && document.activeElement === prim) { e.preventDefault(); ult.focus(); }
+        else if (!e.shiftKey && document.activeElement === ult) { e.preventDefault(); prim.focus(); }
+      }
+    };
     window.addEventListener('keydown', tecla);
     const anterior = document.activeElement as HTMLElement | null;
     ref.current?.focus();
@@ -27,7 +42,7 @@ export function Sheet({ aberto, aoFechar, titulo, children, largo, rodape, id }:
       document.body.style.overflow = '';
       anterior?.focus?.();
     };
-  }, [aberto, aoFechar]);
+  }, [aberto]);
   if (!aberto) return null;
   return createPortal(
     <div className="sheet-fundo" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>

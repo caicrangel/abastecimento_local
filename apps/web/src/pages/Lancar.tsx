@@ -24,7 +24,7 @@ interface Pendentes {
 
 /** T10 / T22 — Lançar abastecimento. */
 export function Lancar() {
-  const { config } = useApp();
+  const { config, usuario } = useApp();
   const estado = useEstado();
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
@@ -204,7 +204,7 @@ export function Lancar() {
       if (err instanceof SemConexao) {
         if (config.fila_offline) {
           try {
-            await fila.adicionar({ client_uuid: clientUuid.current, veiculo_id: id, numero_ordem: numero, campos, foto });
+            await fila.adicionar({ client_uuid: clientUuid.current, usuario_id: usuario?.id, veiculo_id: id, numero_ordem: numero, campos, foto });
             enviadoAgora.current = id;
             toast(`Sem conexão: ${numero} guardado no aparelho e será enviado`, 'info');
             limpar();

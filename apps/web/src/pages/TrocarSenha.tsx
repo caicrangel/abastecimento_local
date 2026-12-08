@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, mensagemErro } from '../lib/api';
+import { sair } from '../lib/sessao';
 import { useApp } from '../lib/contexto';
 import { useToast } from '../components/Toast';
 
@@ -50,7 +51,7 @@ export function TrocarSenha({ obrigatoria }: { obrigatoria?: boolean }) {
           {erro && <p className="campo-erro" role="alert">{erro}</p>}
           <button className="btn btn-primary btn-lg btn-block">Salvar senha</button>
           {obrigatoria && (
-            <button type="button" className="btn btn-ghost btn-block" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); location.href = '/login'; }}>Sair</button>
+            <button type="button" className="btn btn-ghost btn-block" onClick={() => void sair()}>Sair</button>
           )}
         </form>
       </div>

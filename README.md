@@ -141,6 +141,16 @@ docker compose up -d
 - **Dois abastecedores no mesmo veículo**: o segundo recebe "Veículo 30123 já lançado por Marcos às 21:14" e nada é duplicado.
 - **Wi-Fi caindo**: o lançamento fica numa fila no próprio celular (cabeçalho mostra "N aguardando envio") e é reenviado sozinho quando a rede volta. Reenviar não duplica.
 
+### Segurança de acesso
+
+- **Sessão** em cookie `HttpOnly` + `SameSite=Strict` (e `Secure` no perfil HTTPS), com validade de `SESSAO_HORAS` (14 h). O token fica só com hash no banco.
+- **Sair** apaga a sessão no servidor e recarrega a página direto no login: nada do usuário anterior fica na memória do navegador. As **outras abas** abertas saem junto. O botão **voltar** do navegador não mostra telas de quem saiu (a página não é guardada em cache e é conferida de novo no servidor).
+- O app confere a sessão ao voltar para a tela e de minuto em minuto: usuário **inativado** ou com **senha resetada** pelo admin cai para o login na hora.
+- **Trocar a senha** encerra as sessões nos outros aparelhos; entrar de novo no mesmo aparelho descarta a sessão anterior dele.
+- Login: 5 tentativas erradas bloqueiam por 15 min (por login + IP); o tempo de resposta é o mesmo para login que não existe.
+- Pedidos que alteram dados vindos de outro site são recusados (checagem de origem, além do SameSite). Cabeçalhos: CSP, `X-Frame-Options: DENY`, `nosniff`, `Permissions-Policy` (só câmera), `Cross-Origin-Opener-Policy`; respostas da API com `Cache-Control: no-store`.
+- **Lançamentos guardados sem rede** ficam marcados com quem lançou: se outra pessoa entrar no mesmo celular, ela não vê nem envia os lançamentos do colega. Ao sair com envios pendentes, o app avisa antes.
+
 ## 6. Backup e restauração
 
 Tudo o que importa está em `./dados`:

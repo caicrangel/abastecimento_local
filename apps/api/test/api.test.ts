@@ -42,6 +42,40 @@ async function abrir(cookie = marcos) {
 }
 
 describe('autenticação e permissões', () => {
+  it('sair encerra a sessão no servidor; o cookie antigo não vale mais', async () => {
+    const s = (await entrar(app, 'marcos')).cookie;
+    expect((await get('/api/auth/me', s)).statusCode).toBe(200);
+    const r = await post('/api/auth/logout', s);
+    expect(r.statusCode).toBe(200);
+    expect(String(r.headers['set-cookie'])).toMatch(/cbh_sessao=;/);
+    expect((await get('/api/auth/me', s)).statusCode).toBe(401);
+    expect((await get('/api/movimentos/atual', s)).statusCode).toBe(401);
+  });
+
+  it('entrar de novo descarta a sessão anterior do aparelho; trocar a senha derruba as outras', async () => {
+    const a = (await entrar(app, 'joana')).cookie;
+    const b = (await app.inject({ method: 'POST', url: '/api/auth/login', headers: { cookie: a }, payload: { login: 'joana', senha: 'senha123' } })).cookies.find((c) => c.name === 'cbh_sessao')!;
+    expect((await get('/api/auth/me', a)).statusCode).toBe(401);
+    const cookieB = `cbh_sessao=${b.value}`;
+    const outroAparelho = (await entrar(app, 'joana')).cookie;
+    const t = await post('/api/auth/trocar-senha', cookieB, { senha_atual: 'senha123', nova_senha: 'nova-senha-1' });
+    expect(t.statusCode, t.body).toBe(200);
+    expect((await get('/api/auth/me', cookieB)).statusCode).toBe(200);
+    expect((await get('/api/auth/me', outroAparelho)).statusCode).toBe(401);
+  });
+
+  it('recusa pedido que muda dados vindo de outro site; página e API não ficam em cache', async () => {
+    const r = await app.inject({ method: 'POST', url: '/api/movimentos/abrir', headers: { cookie: marcos, origin: 'http://site-malicioso.example', host: 'localhost:3000' } });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().erro).toBe('ORIGEM_INVALIDA');
+    const ok = await app.inject({ method: 'POST', url: '/api/movimentos/abrir', headers: { cookie: marcos, origin: 'http://localhost:3000', host: 'localhost:3000' } });
+    expect(ok.statusCode).toBe(201);
+    const me = await get('/api/auth/me', marcos);
+    expect(me.headers['cache-control']).toBe('no-store');
+    expect(me.headers['x-frame-options']).toBe('DENY');
+    expect(me.headers['permissions-policy']).toContain('camera=(self)');
+  });
+
   it('login errado, inativo e rate limit', async () => {
     expect((await entrar(app, 'admin', 'errada')).res.statusCode).toBe(401);
     await criarUsuario('inativo', 'ABASTECEDOR', { ativo: false });

@@ -6,6 +6,8 @@ import { api, ApiError, SemConexao } from './api';
 
 export interface ItemFila {
   client_uuid: string;
+  /** quem lançou: só essa pessoa vê e reenvia (itens antigos, sem dono, valem para qualquer um) */
+  usuario_id?: string;
   veiculo_id: string;
   numero_ordem: string;
   campos: Record<string, string>;
@@ -81,12 +83,14 @@ export async function enviarLancamento(clientUuid: string, campos: Record<string
 }
 
 let processando = false;
-export async function processarFila(forcar = false, aoEnviar?: (i: ItemFila) => void) {
+export const doUsuario = (i: ItemFila, usuarioId: string | undefined) => !i.usuario_id || i.usuario_id === usuarioId;
+
+export async function processarFila(usuarioId: string, forcar = false, aoEnviar?: (i: ItemFila) => void) {
   if (processando) return;
   processando = true;
   try {
     for (const item of [...cache]) {
-      if (item.status !== 'aguardando') continue;
+      if (item.status !== 'aguardando' || !doUsuario(item, usuarioId)) continue;
       if (!forcar && item.proxima > Date.now()) continue;
       try {
         await enviarLancamento(item.client_uuid, item.campos, item.foto);
