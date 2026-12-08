@@ -257,14 +257,61 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
 @keyframes brilho { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 }
-/* ---------- Impressão (relatórios) */
+/* ---------- Impressão (relatórios): folha própria, cores fixas (não depende do tema) */
+.print-only { display: none; }
+.folha-impressao { display: none; }
 @media print {
+  html, body { background: #fff !important; color: #111827 !important; }
+  /* com a folha de relatório presente, imprime só ela */
+  body:has(.folha-impressao) > #root { display: none !important; }
+  .folha-impressao {
+    display: block;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    color: #111827;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .fi-tabela { width: 100%; border-collapse: collapse; font-size: var(--fonte-tabela, 9pt); font-variant-numeric: tabular-nums; }
+  .fi-tabela thead { display: table-header-group; }
+  .fi-tabela tfoot { display: table-row-group; }
+  .fi-tabela tr { break-inside: avoid; page-break-inside: avoid; }
+  .fi-cab-celula { padding: 0 0 3mm !important; border: none !important; background: none !important; }
+  .fi-cab { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; border-bottom: 2.5pt solid var(--accent, #f5b301); }
+  .fi-logo { width: 11mm; height: 11mm; }
+  .fi-cab-texto { flex: 1; min-width: 0; }
+  .fi-empresa { font-size: 8pt; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; font-weight: 600; }
+  .fi-titulo { font-size: 15pt; font-weight: 800; line-height: 1.15; }
+  .fi-codigo { display: inline-block; margin-right: 2mm; padding: 0 1.6mm; border-radius: 1mm; background: #111827; color: #fff; font-size: 10pt; vertical-align: 2pt; }
+  .fi-desc { font-size: 8.5pt; color: #4b5563; }
+  .fi-cab-dir { text-align: right; font-size: 8.5pt; color: #374151; line-height: 1.5; white-space: nowrap; }
+  .fi-cab-dir b { color: #6b7280; font-weight: 600; margin-right: 1mm; }
+  .fi-tabela th {
+    background: #f3f4f6; color: #374151; font-weight: 700; text-align: left; font-size: .92em;
+    text-transform: uppercase; letter-spacing: .03em; padding: 1.6mm 1.8mm; border-top: .75pt solid #d1d5db; border-bottom: 1pt solid #9ca3af;
+  }
+  .fi-tabela td { padding: 1.3mm 1.8mm; border-bottom: .5pt solid #e5e7eb; vertical-align: top; }
+  .fi-tabela tbody tr:nth-child(odd):not(.fi-sem-borda) td { background: #fafafa; }
+  .fi-tabela .fi-n { text-align: right; white-space: nowrap; }
+  .fi-perigo { color: #b91c1c; font-weight: 700; }
+  .fi-alerta { color: #b45309; font-weight: 700; }
+  .fi-nw { white-space: nowrap; }
+  .fi-sem-borda td { border: none !important; background: none !important; padding: 0 0 3mm !important; }
+  .fi-filtros { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-bottom: 2.5mm; font-size: 8pt; }
+  .fi-filtro { padding: .6mm 2mm; border: .5pt solid #d1d5db; border-radius: 4mm; color: #374151; }
+  .fi-filtro b { color: #6b7280; font-weight: 600; }
+  .fi-destaques { display: flex; gap: 2.5mm; }
+  .fi-destaque { flex: 0 1 42mm; border: .75pt solid #e5e7eb; border-left: 2.5pt solid var(--accent, #f5b301); border-radius: 1.5mm; padding: 1.6mm 2.4mm; }
+  .fi-destaque-v { font-size: 12.5pt; font-weight: 800; line-height: 1.1; }
+  .fi-destaque-k { font-size: 7.5pt; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
+  .fi-total td { font-weight: 800; background: #f3f4f6 !important; border-top: 1.2pt solid #111827; border-bottom: none; }
+  .fi-vazio { color: #6b7280; padding: 6mm !important; text-align: center; }
+  .fi-rodape { margin-top: 4mm; font-size: 7pt; color: #9ca3af; }
+
+  /* outras telas (sem folha própria): impressão simples */
   .no-print, .nav-inferior, .nav-lateral-wrap, header.topo, .rodape-fixo, .toasts { display: none !important; }
-  body { background: #fff; color: #000; }
   main { padding: 0 !important; margin: 0 !important; max-width: none !important; }
   .card { box-shadow: none; border: none; }
   .tabela { font-size: 9pt; }
   .tabela th { position: static; background: #eee; color: #000; }
   .print-only { display: block !important; }
 }
-.print-only { display: none; }

@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, formatPct, somarDias } from '@cbh/shared';
 import { api } from '../lib/api';
-import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import { IcDownload, IcImprimir } from '../components/Icones';
+import { ImpressaoRelatorio, textoPeriodo } from '../components/ImpressaoRelatorio';
 
 interface Coluna { campo: string; titulo: string; tipo: string }
 interface Rel { codigo: string; titulo: string; colunas: Coluna[]; linhas: Record<string, unknown>[]; totais?: Record<string, unknown> }
@@ -44,7 +44,6 @@ function fmt(v: unknown, tipo: string) {
 /** T23 — Relatórios com exportação XLSX e CSV. */
 export function Relatorios() {
   const estado = useEstado();
-  const { config } = useApp();
   const [cod, setCod] = useState('R1');
   const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number][0]>('7');
   const hoje = estado.data?.data_referencia_atual ?? new Date().toISOString().slice(0, 10);
@@ -76,12 +75,26 @@ export function Relatorios() {
   const q = useQuery({ queryKey: ['rel', cod, qs], queryFn: () => api<Rel>(`/api/relatorios/${cod}?${qs}`) });
   const r = q.data;
   const usaPeriodo = cod !== 'R6';
+  const [, nomeRel, descRel] = RELS.find(([c]) => c === cod)!;
+  const filtrosImpressao: [string, string][] = [
+    ...(veiculo.trim() ? [['Nº de ordem', veiculo.trim()] as [string, string]] : []),
+    ...(tipo ? [['Tipo', { ONIBUS: 'Ônibus', APOIO: 'Apoio', MAQUINA: 'Máquinas' }[tipo] ?? tipo] as [string, string]] : []),
+    ...(usuario ? [['Abastecedor', usuarios.data?.find((u) => u.id === usuario)?.nome ?? '—'] as [string, string]] : []),
+    ...(cod === 'R2' && layout === 'planilha' ? [['Colunas', 'layout da planilha'] as [string, string]] : []),
+  ];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="print-only mb-2">
-        <b>{config.aparencia.nome_app}</b> — {config.aparencia.empresa}
-      </div>
+      {r && (
+        <ImpressaoRelatorio
+          r={r}
+          nome={nomeRel}
+          descricao={descRel}
+          periodo={usaPeriodo ? textoPeriodo(intervalo.de, intervalo.ate) : `posição em ${formatDataBR(hoje, true)}`}
+          filtros={filtrosImpressao}
+          fmt={fmt}
+        />
+      )}
       <h1 className="text-2xl font-bold no-print">Relatórios</h1>
       <div className="grid gap-4 desk:grid-cols-[300px_1fr] items-start">
         <aside className="flex flex-col gap-3 no-print">
@@ -136,7 +149,7 @@ export function Relatorios() {
             <div className="flex flex-wrap gap-2">
               <a className="btn btn-primary" href={`/api/relatorios/${cod}?${qs}&formato=xlsx`} download data-testid="exportar-xlsx"><IcDownload /> Exportar XLSX</a>
               <a className="btn btn-soft" href={`/api/relatorios/${cod}?${qs}&formato=csv`} download data-testid="exportar-csv"><IcDownload /> CSV</a>
-              <button className="btn btn-ghost" onClick={() => window.print()}><IcImprimir /> Imprimir / PDF</button>
+              <button className="btn btn-ghost" disabled={!r} onClick={() => window.print()} data-testid="imprimir"><IcImprimir /> Imprimir / PDF</button>
             </div>
           </div>
 

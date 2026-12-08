@@ -45,3 +45,23 @@ test('admin: exclui um movimento com justificativa e confirmação da data', asy
   const depois = (await (await page.request.get('/api/movimentos')).json()) as { id: string }[];
   expect(depois.some((m) => m.id === alvo.id)).toBe(false);
 });
+
+test('relatório impresso: folha própria com cabeçalho, período, destaques e tabela', async ({ page }) => {
+  await entrar(page, 'admin', 'admin123');
+  await page.goto('/relatorios');
+  await page.getByTestId('rel-R1').click();
+  await expect(page.getByTestId('tabela-relatorio')).toBeVisible();
+  const folha = page.getByTestId('folha-impressao');
+  await expect(folha).toBeHidden();
+  await page.emulateMedia({ media: 'print' });
+  await expect(folha).toBeVisible();
+  await expect(folha).toContainText('Resumo por movimento');
+  await expect(folha).toContainText('Período');
+  await expect(folha.locator('.fi-destaque').first()).toContainText('Registros');
+  await expect(folha.locator('tfoot')).toContainText('Total');
+  // o app em si não sai no papel
+  await expect(page.locator('#root')).toBeHidden();
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true }).catch(() => null);
+  if (pdf) expect(pdf.byteLength).toBeGreaterThan(5000);
+  await page.emulateMedia({ media: 'screen' });
+});
