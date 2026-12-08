@@ -22,6 +22,8 @@ declare module 'fastify' {
   interface FastifyContextConfig {
     publico?: boolean;
     admin?: boolean;
+    /** admin ou conferente (consulta) */
+    leitura?: boolean;
     /** permitido mesmo com senha provisória */
     permitirTrocaPendente?: boolean;
   }
@@ -86,7 +88,13 @@ export async function authPlugin(app: FastifyInstance) {
     if (req.usuario.trocar_senha && !cfg.permitirTrocaPendente) {
       throw erro(403, 'TROCAR_SENHA', 'Troque a senha provisória para continuar.');
     }
-    if (cfg.admin && req.usuario.perfil !== 'ADMIN') {
+    const perfil = req.usuario.perfil;
+    // conferente só consulta: nada que altere dados (fora sair e trocar a própria senha)
+    if (perfil === 'CONFERENTE' && !['GET', 'HEAD'].includes(req.method) && !cfg.permitirTrocaPendente) {
+      throw erro(403, 'SEM_PERMISSAO', 'O perfil conferente é só de consulta.');
+    }
+    if (cfg.leitura && (perfil === 'ADMIN' || perfil === 'CONFERENTE')) return;
+    if (cfg.admin && perfil !== 'ADMIN') {
       throw erro(403, 'SEM_PERMISSAO', 'Apenas o administrador pode fazer isso.');
     }
   });

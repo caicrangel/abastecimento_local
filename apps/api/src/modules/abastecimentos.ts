@@ -45,7 +45,7 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     const q = z.object({ movimento: z.string().uuid().optional(), usuario: z.string().optional() }).parse(req.query);
     const movId = q.movimento ?? (await movimentoAberto())?.id;
     if (!movId) return { abastecimentos: [], nao_abastecidos: [] };
-    const soMeus = u.perfil !== 'ADMIN' || q.usuario === 'me';
+    const soMeus = u.perfil === 'ABASTECEDOR' || q.usuario === 'me';
     const lista = await prisma.abastecimentos.findMany({
       where: { movimento_id: movId, ...(soMeus ? { usuario_id: u.id } : {}) },
       orderBy: { registrado_em: 'desc' },
@@ -79,7 +79,7 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
     const dados = await serializarAbastecimento(a.id);
     const historico =
-      u.perfil === 'ADMIN'
+      u.perfil !== 'ABASTECEDOR'
         ? await prisma.auditoria.findMany({ where: { entidade: 'abastecimento', entidade_id: a.id }, orderBy: { em: 'desc' } })
         : [];
     const nomes = new Map(

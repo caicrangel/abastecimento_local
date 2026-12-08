@@ -53,6 +53,13 @@ async function main() {
     );
   }
 
+  // conferente: só consulta movimentos e relatórios
+  await prisma.usuarios.upsert({
+    where: { login: 'carla' },
+    create: { nome: 'Carla Conferente', login: 'carla', perfil: 'CONFERENTE', senha_hash: await hashSenha('123456'), trocar_senha: false },
+    update: {},
+  });
+
   // ---- veículos
   const criado = new Date(Date.now() - 40 * 86_400_000);
   const modelos300 = ['Marcopolo Torino · MB OF-1721', 'Caio Apache Vip · VW 17.230', 'Marcopolo Torino · VW 17.230 OD'];

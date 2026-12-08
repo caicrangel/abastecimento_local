@@ -76,6 +76,51 @@ describe('autenticação e permissões', () => {
     expect(me.headers['permissions-policy']).toContain('camera=(self)');
   });
 
+  it('conferente: consulta movimentos, lançamentos e relatórios; não altera nada', async () => {
+    await criarUsuario('carla', 'CONFERENTE', { nome: 'Carla' });
+    const carla = (await entrar(app, 'carla')).cookie;
+    const [v] = await criarVeiculos(1);
+    const m = await abrir();
+    const l = (await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 })).json();
+    // consulta
+    const lista = await get('/api/movimentos', carla);
+    expect(lista.statusCode, lista.body).toBe(200);
+    expect(lista.json()[0]).toMatchObject({ id: m.id, abastecidos: 1, diesel_l: 50 });
+    expect((await get(`/api/movimentos/${m.id}`, carla)).statusCode).toBe(200);
+    expect((await get(`/api/abastecimentos/${l.id}`, carla)).statusCode).toBe(200);
+    expect((await get(`/api/fotos/${l.id}`, carla)).statusCode).toBe(200);
+    expect((await get('/api/relatorios/R2?formato=csv', carla)).statusCode).toBe(200);
+    expect((await get('/api/usuarios/nomes', carla)).statusCode).toBe(200);
+    // não vê o que é só do admin
+    expect((await get('/api/usuarios', carla)).statusCode).toBe(403);
+    expect((await get('/api/configuracoes', carla)).statusCode).toBe(403);
+    // não altera nada
+    expect((await post(`/api/movimentos/${m.id}/fechar`, carla)).statusCode).toBe(403);
+    expect((await post('/api/movimentos/abrir', carla)).statusCode).toBe(403);
+    expect((await patch(`/api/abastecimentos/${l.id}`, carla, { diesel_l: 10, justificativa: 'x' })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'DELETE', url: `/api/movimentos/${m.id}`, headers: { cookie: carla }, payload: { justificativa: 'teste' } })).statusCode).toBe(403);
+    expect((await lancar(app, carla, { veiculo_id: v.id, roleta: 2, arla_l: 0, diesel_l: 50 })).statusCode).toBe(403);
+    // sair e trocar a própria senha continuam valendo
+    expect((await post('/api/auth/trocar-senha', carla, { senha_atual: 'senha123', nova_senha: 'nova-senha-1' })).statusCode).toBe(200);
+    expect((await post('/api/auth/logout', carla)).statusCode).toBe(200);
+  });
+
+  it('lista de movimentos filtra por período, situação e operador', async () => {
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    const j = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'joana' } });
+    const criar = (data: string, por: string, status: 'ABERTO' | 'FECHADO') =>
+      prisma.movimentos.create({ data: { data_referencia: dataDB(data), status, aberto_em: new Date(`${data}T21:00:00Z`), aberto_por: por, ...(status === 'FECHADO' ? { fechado_por: por, fechado_em: new Date(`${data}T23:00:00Z`) } : {}) } });
+    await criar('2026-02-01', u.id, 'FECHADO');
+    await criar('2026-02-02', j.id, 'FECHADO');
+    await criar('2026-02-03', j.id, 'ABERTO');
+    const ids = async (qs: string) => (await get(`/api/movimentos?${qs}`, admin)).json().map((m: { data_referencia: string }) => m.data_referencia);
+    expect(await ids('de=2026-02-01&ate=2026-02-28')).toEqual(['2026-02-03', '2026-02-02', '2026-02-01']);
+    expect(await ids('de=2026-02-02&ate=2026-02-02')).toEqual(['2026-02-02']);
+    expect(await ids('status=ABERTO')).toEqual(['2026-02-03']);
+    expect(await ids(`usuario=${u.id}`)).toEqual(['2026-02-01']);
+    expect((await get('/api/movimentos?de=ontem', admin)).statusCode).toBe(400);
+  });
+
   it('login errado, inativo e rate limit', async () => {
     expect((await entrar(app, 'admin', 'errada')).res.statusCode).toBe(401);
     await criarUsuario('inativo', 'ABASTECEDOR', { ativo: false });

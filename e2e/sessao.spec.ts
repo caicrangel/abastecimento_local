@@ -29,7 +29,8 @@ test('sair volta na hora para o login; o "voltar" do navegador não mostra o app
 test('janelas: digitar não perde o foco a cada letra', async ({ browser }) => {
   const admin = await novaSessao(browser, 'admin', 'admin123');
   await garantirMovimento(admin);
-  await admin.goto('/movimento');
+  const atual = await (await admin.request.get('/api/movimentos/atual')).json();
+  await admin.goto(`/movimento?id=${atual.movimento.id}`);
   await admin.getByTestId('admin-excluir').click();
   const campo = admin.getByTestId('just-excluir');
   await campo.click();

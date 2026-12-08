@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { formatDataBR } from '@cbh/shared';
+import { formatDataBR, ROTULO_PERFIL } from '@cbh/shared';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import { doUsuario, fila, type ItemFila } from '../lib/fila';
 import { sair } from '../lib/sessao';
 import { preferencias, type TemaAparelho } from '../lib/tema';
-import { IcAjustes, IcBomba, IcCalendario, IcEnvio, IcGrafico, IcLista, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
+import { IcAjustes, IcCalendario, IcEnvio, IcGrafico, IcLista, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
 import { Sheet } from './Sheet';
 
 // O abastecedor trabalha todo no Painel (quadro → lançar / não abasteceu); Resumo é só informativo.
@@ -17,14 +17,20 @@ const NAV_ABASTECEDOR = [
 ];
 const NAV_ADMIN = [
   { to: '/', rotulo: 'Painel', Ic: IcPainel, end: true },
-  { to: '/movimento', rotulo: 'Movimento', Ic: IcCalendario },
-  { to: '/lancar', rotulo: 'Lançar', Ic: IcBomba },
+  { to: '/movimento', rotulo: 'Movimentos', Ic: IcCalendario },
   { to: '/relatorios', rotulo: 'Relatórios', Ic: IcGrafico },
   { to: '/cadastros', rotulo: 'Cadastros', Ic: IcOnibus },
   { to: '/configuracoes', rotulo: 'Configurações', curto: 'Config.', Ic: IcAjustes },
 ];
 
 /** Itens da fila deste aparelho que são do usuário logado (outro usuário no mesmo aparelho não vê nem envia). */
+// conferente: só consulta
+type ItemNav = { to: string; rotulo: string; curto?: string; Ic: (p: { tamanho?: number }) => ReactNode; end?: boolean };
+const NAV_CONFERENTE: ItemNav[] = [
+  { to: '/movimento', rotulo: 'Movimentos', Ic: IcCalendario },
+  { to: '/relatorios', rotulo: 'Relatórios', Ic: IcGrafico },
+];
+
 export function useFila() {
   const { usuario } = useApp();
   const [itens, setItens] = useState<ItemFila[]>(fila.itens());
@@ -38,11 +44,11 @@ export function useFila() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { usuario, admin, config } = useApp();
+  const { usuario, admin, conferente, config } = useApp();
   const estado = useEstado();
   const filaItens = useFila();
   const [menu, setMenu] = useState(false);
-  const nav = admin ? NAV_ADMIN : NAV_ABASTECEDOR;
+  const nav: ItemNav[] = admin ? NAV_ADMIN : conferente ? NAV_CONFERENTE : NAV_ABASTECEDOR;
   const mov = estado.data?.movimento;
   const aguardando = filaItens.length;
 
@@ -120,7 +126,7 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 function MenuUsuario({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => void }) {
-  const { usuario, admin } = useApp();
+  const { usuario, conferente } = useApp();
   const [tema, setTema] = useState<TemaAparelho>(preferencias.tema());
   const pendentesEnvio = useFila().filter((i) => i.status === 'aguardando').length;
   const [confirmarSair, setConfirmarSair] = useState(false);
@@ -132,7 +138,7 @@ function MenuUsuario({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => vo
   };
   return (
     <Sheet aberto={aberto} aoFechar={aoFechar} titulo={usuario?.nome} id="menu">
-      <p className="text-muted -mt-2 mb-4">{usuario?.login} · {admin ? 'Administrador' : 'Abastecedor'}</p>
+      <p className="text-muted -mt-2 mb-4">{usuario?.login} · {usuario ? ROTULO_PERFIL[usuario.perfil] : ''}</p>
       <div className="flex flex-col gap-2">
         <fieldset className="mb-2">
           <legend className="campo-label">Tema neste aparelho</legend>
@@ -149,7 +155,7 @@ function MenuUsuario({ aberto, aoFechar }: { aberto: boolean; aoFechar: () => vo
             ))}
           </div>
         </fieldset>
-        <Link className="btn btn-soft btn-block" to="/envios" onClick={aoFechar}><IcEnvio /> Pendências de envio</Link>
+        {!conferente && <Link className="btn btn-soft btn-block" to="/envios" onClick={aoFechar}><IcEnvio /> Pendências de envio</Link>}
         <Link className="btn btn-soft btn-block" to="/trocar-senha" onClick={aoFechar}>Trocar senha</Link>
         {confirmarSair && (
           <p className="rounded-xl bg-bad/10 p-3 text-sm" data-testid="aviso-sair-pendentes">

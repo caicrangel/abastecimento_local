@@ -1,4 +1,5 @@
-export const PERFIS = ['ADMIN', 'ABASTECEDOR'] as const;
+export const PERFIS = ['ADMIN', 'ABASTECEDOR', 'CONFERENTE'] as const;
+export const ROTULO_PERFIL: Record<(typeof PERFIS)[number], string> = { ADMIN: 'Administrador', ABASTECEDOR: 'Abastecedor', CONFERENTE: 'Conferente' };
 export type Perfil = (typeof PERFIS)[number];
 
 export const TIPOS_VEICULO = ['ONIBUS', 'APOIO', 'MAQUINA'] as const;

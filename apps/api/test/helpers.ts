@@ -21,7 +21,7 @@ export async function limparBanco() {
   _resetRateLimit();
 }
 
-export async function criarUsuario(login: string, perfil: 'ADMIN' | 'ABASTECEDOR', opts: { trocar?: boolean; ativo?: boolean; nome?: string } = {}) {
+export async function criarUsuario(login: string, perfil: 'ADMIN' | 'ABASTECEDOR' | 'CONFERENTE', opts: { trocar?: boolean; ativo?: boolean; nome?: string } = {}) {
   return prisma.usuarios.create({
     data: { login, nome: opts.nome ?? login[0].toUpperCase() + login.slice(1), perfil, senha_hash: await hashSenha('senha123'), trocar_senha: opts.trocar ?? false, ativo: opts.ativo ?? true },
   });

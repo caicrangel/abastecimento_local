@@ -101,9 +101,13 @@ sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
    | `ativo` | não | `S` | |
 
    Na planilha os títulos são amigáveis (Nº de ordem, Tipo, Tanque diesel (L), Tem roleta…); os nomes técnicos acima também são aceitos. Tipo aceita `Ônibus`, `Apoio`, `Máquina`. Booleanos aceitam `S/N`, `SIM/NAO`, `1/0`, `true/false`.
-3. **Cadastros → Usuários**: crie os abastecedores. O sistema mostra uma senha provisória; no primeiro acesso a pessoa troca.
+3. **Cadastros → Usuários**: crie os abastecedores (e, se quiser, **conferentes**). O sistema mostra uma senha provisória; no primeiro acesso a pessoa troca. Perfis:
+   - **Administrador**: tudo.
+   - **Abastecedor**: Painel, Movimentos e Resumo.
+   - **Conferente**: só consulta — **Movimentos** (lista com filtros, detalhe de cada noite com lançamentos, fotos e histórico) e **Relatórios** (com exportação XLSX/CSV). Não abre, fecha, lança, corrige nem exclui nada; a API recusa qualquer alteração.
 4. **Para o abastecedor** o app tem três abas: **Painel** (todo o trabalho: iniciar o movimento, quadro → lançar, não abasteceu, seleção de vários, fechar; o botão *Máquina / fora da lista* lança o que não está no quadro), **Movimentos** (a relação dos movimentos fechados: toque num deles para ver o quadro e, se puder, reabrir) e **Resumo** (só informativo: progresso da equipe, minha noite, prioridades entre os que faltam, lançamentos por hora, equipe, últimas noites e meus lançamentos com correção dentro da janela).
-5. **No celular**: abra `http://IP-DO-SERVIDOR:8080` no Chrome → menu ⋮ → **Adicionar à tela inicial**. A câmera funciona em HTTP.
+5. **Para o admin e o conferente**, *Movimentos* é uma lista com filtros (período, situação aberto/fechado e operador que iniciou ou fechou), totais de abastecidos, não abastecidos, diesel e ARLA, e exportação. Toque numa linha para ver o detalhe (com botões para baixar os lançamentos e os não abastecidos daquele dia). O lançamento manual do admin fica dentro do detalhe do movimento aberto.
+6. **No celular**: abra `http://IP-DO-SERVIDOR:8080` no Chrome → menu ⋮ → **Adicionar à tela inicial**. A câmera funciona em HTTP.
 
 ## 4. Treino com dados de demonstração
 
@@ -111,7 +115,7 @@ sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
 docker compose exec app npm run seed:demo
 ```
 
-Cria ~100 ônibus, 1 apoio, 2 máquinas, os abastecedores `marcos`, `joana` e `pedro` (senha `123456`) e 14 noites de histórico.
+Cria ~100 ônibus, 1 apoio, 2 máquinas, os abastecedores `marcos`, `joana` e `pedro` e a conferente `carla` (senha `123456`) e 14 noites de histórico.
 
 **Antes de entrar em produção, zere tudo** (apaga banco, fotos e backups):
 

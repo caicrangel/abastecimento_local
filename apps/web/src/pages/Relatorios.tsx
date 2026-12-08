@@ -55,7 +55,7 @@ export function Relatorios() {
   const [tipo, setTipo] = useState('');
   const [usuario, setUsuario] = useState('');
   const [layout, setLayout] = useState<'padrao' | 'planilha'>('padrao');
-  const usuarios = useQuery({ queryKey: ['usuarios'], queryFn: () => api<{ id: string; nome: string }[]>('/api/usuarios') });
+  const usuarios = useQuery({ queryKey: ['usuarios-nomes'], queryFn: () => api<{ id: string; nome: string }[]>('/api/usuarios/nomes') });
 
   const intervalo = useMemo(() => {
     if (periodo === 'mov') return { de: movAtual, ate: movAtual };

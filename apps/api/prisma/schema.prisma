@@ -12,6 +12,8 @@ datasource db {
 enum Perfil {
   ADMIN
   ABASTECEDOR
+  /// só consulta: movimentos, lançamentos, fotos e relatórios (exporta); não altera nada
+  CONFERENTE
 }
 
 enum TipoVeiculo {

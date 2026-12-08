@@ -1,37 +1,182 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
+import { dataLocalISO, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, somarDias } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
 import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
-import { IcBomba, IcCheck, IcDesfazer, IcLixo } from '../components/Icones';
+import { IcBomba, IcCheck, IcDesfazer, IcDownload, IcLixo, IcSeta, IcVoltar } from '../components/Icones';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
-import { FecharMovimento, ResumoUltimo } from './PainelAbastecedor';
+import { FecharMovimento } from './PainelAbastecedor';
 
 type Aba = 'PENDENTE' | 'ABASTECIDO' | 'NAO_ABASTECIDO';
 
-/** T21 — Movimento (admin): data, status, abrir/fechar/reabrir e abas por situação. */
+/** Movimento (admin e conferente): lista com filtros; com ?id= mostra o detalhe. */
 export function Movimento() {
-  const { config } = useApp();
+  const [params] = useSearchParams();
+  const id = params.get('id');
+  return id ? <DetalheMovimento selId={id} /> : <ListaMovimentos />;
+}
+
+type LinhaMov = ResumoMovimento & { diesel_l: number; arla_l: number };
+const hojeISO = () => dataLocalISO(new Date());
+
+function ListaMovimentos() {
+  const { admin } = useApp();
   const qc = useQueryClient();
   const toast = useToast();
   const nav = useNavigate();
-  const [params, setParams] = useSearchParams();
   const estado = useEstado();
-  const movs = useQuery({ queryKey: ['movimentos'], queryFn: () => api<ResumoMovimento[]>('/api/movimentos') });
-  const selId = params.get('id') ?? estado.data?.movimento?.id ?? '';
+  const [f, setF] = useState({ de: somarDias(hojeISO(), -30), ate: hojeISO(), status: '', usuario: '' });
+  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  const movs = useQuery({ queryKey: ['movimentos', qs], queryFn: () => api<LinhaMov[]>(`/api/movimentos?${qs}`) });
+  const usuarios = useQuery({ queryKey: ['usuarios-nomes'], queryFn: () => api<{ id: string; nome: string; perfil: string }[]>('/api/usuarios/nomes') });
+  const abrir = useMutation({
+    mutationFn: () => api<ResumoMovimento>('/api/movimentos/abrir', { method: 'POST' }),
+    onSuccess: (m) => { toast('Movimento aberto', 'sucesso'); qc.invalidateQueries(); nav(`/movimento?id=${m.id}`); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+  const lista = movs.data ?? [];
+  const tot = lista.reduce((t, m) => ({ ab: t.ab + m.abastecidos, nao: t.nao + m.nao_abastecidos, diesel: t.diesel + m.diesel_l, arla: t.arla + m.arla_l }), { ab: 0, nao: 0, diesel: 0, arla: 0 });
+  const periodo = (dias: number) => setF({ ...f, de: somarDias(hojeISO(), -dias), ate: hojeISO() });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold mr-auto">Movimentos</h1>
+        <a className="btn btn-soft" href={`/api/relatorios/R1?de=${f.de}&ate=${f.ate}&formato=xlsx`} download data-testid="exportar-movimentos"><IcDownload /> Exportar XLSX</a>
+      </div>
+
+      {admin && estado.data?.pode_abrir && (
+        <div className="card card-pad flex flex-wrap items-center gap-3 border-2 border-accent">
+          <p className="flex-1 font-semibold">Nenhum movimento aberto. O de hoje ({formatDataBR(estado.data.data_referencia_atual)}) ainda não foi aberto.</p>
+          <button className="btn btn-primary" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="admin-abrir">Abrir movimento de {formatDataBR(estado.data.data_referencia_atual)}</button>
+        </div>
+      )}
+
+      <section className="card card-pad flex flex-wrap items-end gap-3" aria-label="Filtros" data-testid="filtros-movimentos">
+        <label className="flex flex-col gap-1">
+          <span className="campo-label !mb-0">De</span>
+          <input type="date" className="input !min-h-11" value={f.de} max={f.ate} onChange={(e) => setF({ ...f, de: e.target.value })} data-testid="filtro-de" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="campo-label !mb-0">Até</span>
+          <input type="date" className="input !min-h-11" value={f.ate} min={f.de} onChange={(e) => setF({ ...f, ate: e.target.value })} data-testid="filtro-ate" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="campo-label !mb-0">Situação</span>
+          <select className="input !min-h-11" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} data-testid="filtro-status">
+            <option value="">Todos</option>
+            <option value="ABERTO">Aberto</option>
+            <option value="FECHADO">Fechado</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="campo-label !mb-0">Operador (iniciou ou fechou)</span>
+          <select className="input !min-h-11" value={f.usuario} onChange={(e) => setF({ ...f, usuario: e.target.value })} data-testid="filtro-operador">
+            <option value="">Todos</option>
+            {usuarios.data?.filter((u) => u.perfil !== 'CONFERENTE').map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button className="chip" onClick={() => periodo(7)}>7 dias</button>
+          <button className="chip" onClick={() => periodo(30)}>30 dias</button>
+          <button className="chip" onClick={() => periodo(90)}>90 dias</button>
+        </div>
+      </section>
+
+      <section className="card overflow-x-auto">
+        {movs.isLoading ? (
+          <div className="skeleton h-40 m-4" />
+        ) : !lista.length ? (
+          <p className="p-4 text-muted" data-testid="lista-vazia">Nenhum movimento com esses filtros.</p>
+        ) : (
+          <>
+          {/* celular: cartões */}
+          <ul className="tab:hidden divide-y divide-[var(--border)]" data-testid="cartoes-movimentos">
+            {lista.map((m) => (
+              <li key={m.id}>
+                <button className="w-full text-left p-3 flex items-center gap-3" onClick={() => nav(`/movimento?id=${m.id}`)} data-testid="cartao-movimento">
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-2 flex-wrap">
+                      <b className="num text-xl">{formatDataBR(m.data_referencia, true)}</b>
+                      <span className={`pill ${m.status === 'ABERTO' ? 'pill-ok' : 'pill-muted'}`}>{m.status === 'ABERTO' ? 'Aberto' : 'Fechado'}</span>
+                    </span>
+                    <span className="block text-sm">
+                      <b>{m.abastecidos}</b> abastecidos · <b className={m.nao_abastecidos ? 'text-bad' : ''}>{m.nao_abastecidos}</b> não abast.{m.pendentes ? <> · {m.pendentes} pendentes</> : null} · <b>{formatLitros(m.diesel_l)}</b> L
+                    </span>
+                    <span className="block text-xs text-muted truncate">Iniciou {m.aberto_por_nome}{m.fechado_por_nome ? ` · fechou ${m.fechado_por_nome}` : ''}</span>
+                  </span>
+                  <IcSeta tamanho={18} />
+                </button>
+              </li>
+            ))}
+            <li className="p-3 text-sm font-semibold">{lista.length} movimento(s) · {formatInteiro(tot.ab)} abastecidos · {formatInteiro(tot.nao)} não abast. · {formatLitros(tot.diesel)} L diesel</li>
+          </ul>
+          <table className="tabela hidden tab:table" data-testid="tabela-movimentos">
+            <thead>
+              <tr><th>Data</th><th>Situação</th><th>Iniciou</th><th>Fechou</th><th className="n">Abastecidos</th><th className="n">Não abast.</th><th className="n">Pendentes</th><th className="n">Diesel (L)</th><th className="n">ARLA (L)</th><th></th></tr>
+            </thead>
+            <tbody>
+              {lista.map((m) => (
+                <tr key={m.id} className="clicavel" onClick={() => nav(`/movimento?id=${m.id}`)} data-testid="linha-movimento">
+                  <td className="num text-lg whitespace-nowrap">{formatDataBR(m.data_referencia, true)}</td>
+                  <td>
+                    <span className={`pill ${m.status === 'ABERTO' ? 'pill-ok' : 'pill-muted'}`}>{m.status === 'ABERTO' ? 'Aberto' : 'Fechado'}</span>
+                    {m.atrasado && <span className="pill pill-bad ml-1">+24 h</span>}
+                  </td>
+                  <td className="text-sm whitespace-nowrap">{m.aberto_por_nome}<span className="text-muted"> · {formatHoraBR(m.aberto_em)}</span></td>
+                  <td className="text-sm whitespace-nowrap">{m.fechado_em ? <>{m.fechado_por_nome ?? '—'}<span className="text-muted"> · {formatDataHoraCurta(m.fechado_em, m.data_referencia)}</span></> : <span className="text-muted">—</span>}</td>
+                  <td className="n">{formatInteiro(m.abastecidos)}</td>
+                  <td className={`n ${m.nao_abastecidos ? 'text-bad font-semibold' : ''}`}>{formatInteiro(m.nao_abastecidos)}</td>
+                  <td className="n">{m.pendentes ? formatInteiro(m.pendentes) : '—'}</td>
+                  <td className="n">{formatLitros(m.diesel_l)}</td>
+                  <td className="n">{formatLitros(m.arla_l)}</td>
+                  <td className="text-right"><IcSeta tamanho={18} /></td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="font-semibold">
+                <td colSpan={4}>{lista.length} movimento(s)</td>
+                <td className="n">{formatInteiro(tot.ab)}</td>
+                <td className="n">{formatInteiro(tot.nao)}</td>
+                <td></td>
+                <td className="n">{formatLitros(tot.diesel)}</td>
+                <td className="n">{formatLitros(tot.arla)}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** "08/12 07:39" quando fechou em outro dia; só a hora quando foi no mesmo dia do movimento. */
+function formatDataHoraCurta(quando: string, dataRef: string) {
+  const d = dataLocalISO(new Date(quando));
+  return d === dataRef ? formatHoraBR(quando) : `${formatDataBR(d)} ${formatHoraBR(quando)}`;
+}
+
+function DetalheMovimento({ selId }: { selId: string }) {
+  const { config, admin } = useApp();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const nav = useNavigate();
   const det = useQuery({
     queryKey: ['movimento', selId],
     queryFn: () => api<{ movimento: ResumoMovimento; quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } }>(`/api/movimentos/${selId}`),
     enabled: !!selId,
     refetchInterval: config.intervalo_atualizacao_s * 1000,
   });
-  const [aba, setAba] = useState<Aba>('PENDENTE');
+  const [aba, setAba] = useState<Aba | null>(null);
   const [ativo, setAtivo] = useState<{ item: ItemQuadro; nao: boolean } | null>(null);
   const [detalhe, setDetalhe] = useState<string | null>(null);
   const [fechar, setFechar] = useState(false);
@@ -41,11 +186,6 @@ export function Movimento() {
   const [justExc, setJustExc] = useState('');
   const [confDataExc, setConfDataExc] = useState('');
 
-  const abrir = useMutation({
-    mutationFn: () => api('/api/movimentos/abrir', { method: 'POST' }),
-    onSuccess: () => { toast('Movimento aberto', 'sucesso'); qc.invalidateQueries(); setParams({}); },
-    onError: (e) => toast(mensagemErro(e), 'erro'),
-  });
   const reabrirM = useMutation({
     mutationFn: () => api(`/api/movimentos/${selId}/reabrir`, { method: 'POST', json: { justificativa: just } }),
     onSuccess: () => { toast('Movimento reaberto', 'sucesso'); setReabrir(false); setJust(''); qc.invalidateQueries(); },
@@ -56,7 +196,7 @@ export function Movimento() {
     onSuccess: (r) => {
       toast(`Movimento de ${formatDataBR(r.data_referencia)} excluído`, 'sucesso');
       setExcluir(false); setJustExc(''); setConfDataExc('');
-      setParams({});
+      nav('/movimento');
       qc.invalidateQueries();
     },
     onError: (e) => toast(mensagemErro(e), 'erro'),
@@ -68,6 +208,7 @@ export function Movimento() {
   });
 
   const m = det.data?.movimento;
+  const abaAtual: Aba = aba ?? (m?.status === 'FECHADO' ? 'ABASTECIDO' : 'PENDENTE');
   const itens = useMemo(() => det.data?.quadro.itens ?? [], [det.data]);
   const porAba = (s: Aba) => itens.filter((i) => i.situacao === s && (i.na_lista || s === 'ABASTECIDO'));
   const aberto = m?.status === 'ABERTO';
@@ -78,24 +219,14 @@ export function Movimento() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold mr-auto">Movimento</h1>
-        <select className="input !min-h-11 !w-auto" value={selId} onChange={(e) => setParams(e.target.value ? { id: e.target.value } : {})} aria-label="Data do movimento">
-          {!selId && <option value="">—</option>}
-          {movs.data?.map((x) => (
-            <option key={x.id} value={x.id}>{formatDataBR(x.data_referencia, true)} · {x.status === 'ABERTO' ? 'aberto' : 'fechado'}</option>
-          ))}
-        </select>
+        <button className="btn btn-ghost btn-sm" onClick={() => nav('/movimento')} data-testid="voltar-movimentos"><IcVoltar /> Movimentos</button>
+        <span className="mr-auto" />
+        {m && <a className="btn btn-soft btn-sm" href={`/api/relatorios/R2?de=${m.data_referencia}&ate=${m.data_referencia}&formato=xlsx`} download data-testid="exportar-movimento"><IcDownload /> Lançamentos (XLSX)</a>}
+        {m && <a className="btn btn-soft btn-sm" href={`/api/relatorios/R3?de=${m.data_referencia}&ate=${m.data_referencia}&formato=xlsx`} download><IcDownload /> Não abastecidos (XLSX)</a>}
       </div>
 
-      {estado.data?.pode_abrir && (
-        <div className="card card-pad flex flex-wrap items-center gap-3 border-2 border-accent">
-          <p className="flex-1 font-semibold">Nenhum movimento aberto. O de hoje ({formatDataBR(estado.data.data_referencia_atual)}) ainda não foi aberto.</p>
-          <button className="btn btn-primary" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="admin-abrir">Abrir movimento de {formatDataBR(estado.data.data_referencia_atual)}</button>
-        </div>
-      )}
-
       {!m ? (
-        estado.data ? <ResumoUltimo u={estado.data.ultimo} /> : <div className="skeleton h-40" />
+        det.isError ? <p className="card card-pad">Movimento não encontrado.</p> : <div className="skeleton h-40" />
       ) : (
         <>
           <section className="card card-pad grid gap-4 tab:grid-cols-[1fr_auto] items-center">
@@ -110,7 +241,7 @@ export function Movimento() {
                 {m.fechado_em && <> · fechado por <b className="text-fg">{m.fechado_por_nome ?? 'sistema'}</b> em {formatDataHoraBR(m.fechado_em)}</>}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            {admin && <div className="flex flex-wrap items-center gap-2">
               {aberto ? (
                 <>
                   <span className={`text-sm font-semibold ${r?.pendentes ? 'text-muted' : 'text-ok'}`}>{r?.pendentes ? `Faltam ${r.pendentes} sem conferência` : 'Frota toda conferida'}</span>
@@ -120,7 +251,7 @@ export function Movimento() {
                 <button className="btn btn-ghost" onClick={() => setReabrir(true)} data-testid="admin-reabrir"><IcDesfazer /> Reabrir</button>
               )}
               <button className="btn btn-ghost text-bad" onClick={() => setExcluir(true)} data-testid="admin-excluir"><IcLixo /> Excluir</button>
-            </div>
+            </div>}
           </section>
 
           <div className="flex gap-2 overflow-x-auto" role="tablist">
@@ -131,14 +262,14 @@ export function Movimento() {
                 ['NAO_ABASTECIDO', 'Não abastecidos'],
               ] as [Aba, string][]
             ).map(([k, rot]) => (
-              <button key={k} role="tab" aria-selected={aba === k} className="chip shrink-0" aria-pressed={aba === k} onClick={() => setAba(k)} data-testid={`aba-${k}`}>
+              <button key={k} role="tab" aria-selected={abaAtual === k} className="chip shrink-0" aria-pressed={abaAtual === k} onClick={() => setAba(k)} data-testid={`aba-${k}`}>
                 {rot} <span className="num text-base">{porAba(k).length}</span>
               </button>
             ))}
           </div>
 
           <section className="card overflow-x-auto">
-            {aba === 'PENDENTE' && (
+            {abaAtual === 'PENDENTE' && (
               <table className="tabela">
                 <thead><tr><th>Nº</th><th>Modelo</th><th className="n">Tanque</th><th>Última roleta</th><th></th></tr></thead>
                 <tbody>
@@ -149,7 +280,7 @@ export function Movimento() {
                       <td className="n">{formatLitros(i.tanque_diesel_l)} L</td>
                       <td>{i.ultima_roleta !== null && i.ultima_roleta !== undefined ? formatInteiro(i.ultima_roleta) : '—'}</td>
                       <td className="text-right whitespace-nowrap">
-                        {aberto && (
+                        {admin && aberto && (
                           <>
                             <button className="btn btn-ghost btn-sm mr-1" onClick={() => nav(`/lancar?veiculo=${i.veiculo_id}`)}><IcBomba tamanho={18} /> Lançar</button>
                             <button className="btn btn-soft btn-sm" onClick={() => setAtivo({ item: i, nao: true })}>Não abasteceu</button>
@@ -162,7 +293,7 @@ export function Movimento() {
                 </tbody>
               </table>
             )}
-            {aba === 'ABASTECIDO' && (
+            {abaAtual === 'ABASTECIDO' && (
               <table className="tabela">
                 <thead><tr><th>Nº</th><th>Hora</th><th className="n">Diesel</th><th className="n">ARLA</th><th className="n">Roleta</th><th className="n">Pass.</th><th>Abastecedor</th><th>Flags</th></tr></thead>
                 <tbody>
@@ -181,7 +312,7 @@ export function Movimento() {
                 </tbody>
               </table>
             )}
-            {aba === 'NAO_ABASTECIDO' && (
+            {abaAtual === 'NAO_ABASTECIDO' && (
               <table className="tabela">
                 <thead><tr><th>Nº</th><th>Motivo</th><th>Ciência</th><th>Hora</th><th className="n">Roleta</th><th></th></tr></thead>
                 <tbody>
@@ -193,7 +324,7 @@ export function Movimento() {
                       <td>{formatHoraBR(i.ciencia_em)}</td>
                       <td className="n">{i.roleta !== null && i.roleta !== undefined ? formatInteiro(i.roleta) : 'não lida'}</td>
                       <td className="text-right whitespace-nowrap">
-                        {aberto && (
+                        {admin && aberto && (
                           <>
                             <button className="btn btn-ghost btn-sm mr-1" onClick={() => nav(`/lancar?veiculo=${i.veiculo_id}`)}>Chegou</button>
                             <button className="btn btn-soft btn-sm" disabled={desfazer.isPending} onClick={() => desfazer.mutate(i.veiculo_id)}><IcDesfazer tamanho={18} /> Desfazer</button>
@@ -209,7 +340,7 @@ export function Movimento() {
         </>
       )}
 
-      {ativoAtual && m && <AcoesVeiculo key={ativoAtual.item.veiculo_id + ativoAtual.item.situacao} item={ativoAtual.item} movimentoId={m.id} movimentoAberto={aberto} iniciarEmNao={ativoAtual.nao} origem="movimento" aoFechar={() => setAtivo(null)} />}
+      {ativoAtual && m && <AcoesVeiculo key={ativoAtual.item.veiculo_id + ativoAtual.item.situacao} item={ativoAtual.item} movimentoId={m.id} movimentoAberto={admin && aberto} iniciarEmNao={ativoAtual.nao} origem="movimento" aoFechar={() => setAtivo(null)} />}
       {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
       {fechar && estadoParaFechar && (
         <FecharMovimento e={estadoParaFechar} aoFechar={() => setFechar(false)} aoAbrirVeiculo={(i) => { setFechar(false); setAtivo({ item: i, nao: false }); }} aoConcluir={() => setFechar(false)} />

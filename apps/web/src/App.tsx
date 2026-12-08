@@ -54,7 +54,7 @@ function ReenvioFila() {
 }
 
 function Rotas() {
-  const { usuario, carregando, admin } = useApp();
+  const { usuario, carregando, admin, conferente } = useApp();
   const loc = useLocation();
   if (carregando) {
     return (
@@ -77,6 +77,19 @@ function Rotas() {
         <Route path="/trocar-senha" element={<TrocarSenha obrigatoria />} />
         <Route path="*" element={<Navigate to="/trocar-senha" replace />} />
       </Routes>
+    );
+  }
+  if (conferente) {
+    // só consulta: movimentos (lista, detalhe, fotos) e relatórios
+    return (
+      <Shell>
+        <Routes>
+          <Route path="/movimento" element={<Movimento />} />
+          <Route path="/relatorios" element={<Relatorios />} />
+          <Route path="/trocar-senha" element={<TrocarSenha />} />
+          <Route path="*" element={<Navigate to="/movimento" replace />} />
+        </Routes>
+      </Shell>
     );
   }
   const soAdmin = (el: ReactElement) => (admin ? el : <Navigate to="/" replace />);

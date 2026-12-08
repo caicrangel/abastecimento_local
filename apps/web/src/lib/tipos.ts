@@ -4,7 +4,7 @@ export interface Usuario {
   id: string;
   nome: string;
   login: string;
-  perfil: 'ADMIN' | 'ABASTECEDOR';
+  perfil: 'ADMIN' | 'ABASTECEDOR' | 'CONFERENTE';
   trocar_senha: boolean;
 }
 

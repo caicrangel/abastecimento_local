@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import {
+  ROTULO_PERFIL,
   formatarExtra,
   type ValorExtra,
   dataLocalISO,
@@ -299,7 +300,7 @@ async function r5(f: Filtros): Promise<Relatorio> {
       const diesel = meus.reduce((s, a) => s + Number(a.diesel_l), 0);
       return {
         abastecedor: u.nome,
-        perfil: u.perfil === 'ADMIN' ? 'Admin' : 'Abastecedor',
+        perfil: ROTULO_PERFIL[u.perfil],
         movimentos: new Set(meus.map((a) => a.movimento_id)).size,
         lancamentos: meus.length,
         diesel_l: Math.round(diesel * 10) / 10,
@@ -541,9 +542,9 @@ export async function gerarRelatorio(codigo: string, f: Filtros, base: string): 
 }
 
 export async function relatoriosRotas(app: FastifyInstance) {
-  app.get('/api/relatorios', { config: { admin: true } }, async () => Object.entries(RELATORIOS).map(([codigo, titulo]) => ({ codigo, titulo })));
+  app.get('/api/relatorios', { config: { admin: true, leitura: true } }, async () => Object.entries(RELATORIOS).map(([codigo, titulo]) => ({ codigo, titulo })));
 
-  app.get<{ Params: { codigo: string } }>('/api/relatorios/:codigo', { config: { admin: true } }, async (req, reply) => {
+  app.get<{ Params: { codigo: string } }>('/api/relatorios/:codigo', { config: { admin: true, leitura: true } }, async (req, reply) => {
     const f = filtrosSchema.parse(req.query);
     const codigo = req.params.codigo.toUpperCase();
     const r = await gerarRelatorio(codigo, f, baseUrl(req));

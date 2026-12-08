@@ -21,7 +21,7 @@ const ROTULO_ACAO: Record<string, string> = {
 };
 
 export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
-  const { admin, usuario, config } = useApp();
+  const { admin, conferente, usuario, config } = useApp();
   const estado = useEstado();
   const q = useQuery({ queryKey: ['abastecimento', id], queryFn: () => api<Abastecimento>(`/api/abastecimentos/${id}`) });
   const [modo, setModo] = useState<'ver' | 'corrigir' | 'excluir'>('ver');
@@ -90,7 +90,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
               {podeCorrigir ? (
                 <button className="btn btn-soft flex-1" onClick={() => setModo('corrigir')} data-testid="btn-corrigir"><IcLapis /> Corrigir</button>
               ) : (
-                <span className="btn btn-soft flex-1 opacity-60 cursor-default"><IcCadeado /> {a.usuario_id === usuario?.id && a.movimento_status !== 'ABERTO' ? 'Movimento fechado' : 'Correção só pelo admin'}</span>
+                <span className="btn btn-soft flex-1 opacity-60 cursor-default"><IcCadeado /> {conferente ? 'Somente consulta' : a.usuario_id === usuario?.id && a.movimento_status !== 'ABERTO' ? 'Movimento fechado' : 'Correção só pelo admin'}</span>
               )}
               {admin && <button className="btn btn-ghost text-bad" onClick={() => setModo('excluir')}><IcLixo /> Excluir</button>}
             </div>

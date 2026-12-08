@@ -11,6 +11,8 @@ interface Ctx {
   carregando: boolean;
   config: ConfigApp;
   admin: boolean;
+  /** perfil só de consulta */
+  conferente: boolean;
   /** prévia ao vivo da aparência enquanto o admin edita em Configurações */
   setPrevia: (a: Aparencia | null) => void;
   recarregarUsuario: () => Promise<unknown>;
@@ -81,6 +83,7 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
     carregando: me.isLoading,
     config,
     admin: usuario?.perfil === 'ADMIN',
+    conferente: usuario?.perfil === 'CONFERENTE',
     setPrevia,
     recarregarUsuario: () => me.refetch(),
   };

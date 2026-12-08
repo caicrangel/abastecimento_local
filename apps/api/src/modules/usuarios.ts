@@ -25,6 +25,11 @@ export async function usuariosRotas(app: FastifyInstance) {
     return lista.map(publico);
   });
 
+  // só nomes (filtros de relatórios e movimentos): admin e conferente
+  app.get('/api/usuarios/nomes', { config: { admin: true, leitura: true } }, async () =>
+    prisma.usuarios.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true, perfil: true, ativo: true } }),
+  );
+
   app.post('/api/usuarios', admin, async (req, reply) => {
     const eu = usuarioDe(req);
     const d = usuarioCriarSchema.parse(req.body);

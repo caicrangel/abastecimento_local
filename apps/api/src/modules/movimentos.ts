@@ -31,14 +31,34 @@ export async function movimentosRotas(app: FastifyInstance) {
     return e.quadro?.itens ?? [];
   });
 
-  app.get('/api/movimentos', { config: { admin: true } }, async (req) => {
-    const q = z.object({ de: z.string().optional(), ate: z.string().optional() }).parse(req.query);
+  // lista com filtros (admin e conferente): período, status e operador que iniciou ou fechou
+  app.get('/api/movimentos', { config: { admin: true, leitura: true } }, async (req) => {
+    const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const q = z
+      .object({ de: dia.optional(), ate: dia.optional(), status: z.enum(['ABERTO', 'FECHADO']).optional(), usuario: z.string().uuid().optional() })
+      .parse(req.query);
     const lista = await prisma.movimentos.findMany({
-      where: { data_referencia: { gte: q.de ? dataDB(q.de) : undefined, lte: q.ate ? dataDB(q.ate) : undefined } },
+      where: {
+        data_referencia: { gte: q.de ? dataDB(q.de) : undefined, lte: q.ate ? dataDB(q.ate) : undefined },
+        status: q.status,
+        ...(q.usuario ? { OR: [{ aberto_por: q.usuario }, { fechado_por: q.usuario }] } : {}),
+      },
       orderBy: { data_referencia: 'desc' },
       take: 400,
     });
-    return Promise.all(lista.map((m) => resumoMovimento(m)));
+    const somas = await prisma.abastecimentos.groupBy({
+      by: ['movimento_id'],
+      where: { movimento_id: { in: lista.map((m) => m.id) } },
+      _sum: { diesel_l: true, arla_l: true },
+    });
+    const soma = new Map(somas.map((s) => [s.movimento_id, s._sum]));
+    return Promise.all(
+      lista.map(async (m) => {
+        const r = (await resumoMovimento(m))!;
+        const s = soma.get(m.id);
+        return { ...r, atrasado: estaAtrasado(r), diesel_l: num(s?.diesel_l ?? null) ?? 0, arla_l: num(s?.arla_l ?? null) ?? 0 };
+      }),
+    );
   });
 
   // aba Movimentos (qualquer perfil): os fechados, com quem pode reabrir
@@ -78,7 +98,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     return excluirMovimento(req.params.id, usuarioDe(req).id, justificativa);
   });
 
-  app.get<{ Params: { id: string } }>('/api/movimentos/:id/veiculos', { config: { admin: true } }, async (req) => {
+  app.get<{ Params: { id: string } }>('/api/movimentos/:id/veiculos', { config: { admin: true, leitura: true } }, async (req) => {
     const q = z.object({ situacao: z.enum(SITUACOES).optional() }).parse(req.query);
     const { itens } = await montarQuadro(req.params.id, null);
     return q.situacao ? itens.filter((i) => i.situacao === q.situacao) : itens;

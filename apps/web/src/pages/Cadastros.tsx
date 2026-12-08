@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDataBR, formatDataHoraBR, formatInteiro, formatLitros, SITUACAO_LABEL, TIPO_LABEL, type Situacao, type TipoVeiculo } from '@cbh/shared';
+import { ROTULO_PERFIL, type Perfil, formatDataBR, formatDataHoraBR, formatInteiro, formatLitros, SITUACAO_LABEL, TIPO_LABEL, type Situacao, type TipoVeiculo } from '@cbh/shared';
 import { api, ApiError, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import type { Veiculo } from '../lib/tipos';
@@ -347,7 +347,7 @@ function HistoricoVeiculo({ id, aoFechar }: { id: string; aoFechar: () => void }
 
 // ======================================================================= USUÁRIOS (T25)
 
-interface UsuarioAdmin { id: string; nome: string; login: string; perfil: 'ADMIN' | 'ABASTECEDOR'; ativo: boolean; trocar_senha: boolean; ultimo_acesso: string | null }
+interface UsuarioAdmin { id: string; nome: string; login: string; perfil: Perfil; ativo: boolean; trocar_senha: boolean; ultimo_acesso: string | null }
 
 function gerarSenha() {
   const c = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -384,7 +384,7 @@ function Usuarios() {
               <tr key={u.id}>
                 <td className="font-semibold">{u.nome}</td>
                 <td>{u.login}</td>
-                <td>{u.perfil === 'ADMIN' ? 'Admin' : 'Abastecedor'}</td>
+                <td>{ROTULO_PERFIL[u.perfil]}</td>
                 <td>{u.ativo ? <span className="pill pill-ok">ativo</span> : <span className="pill pill-muted">inativo</span>}{u.trocar_senha && <span className="pill pill-warn ml-1">senha provisória</span>}</td>
                 <td className="hidden tab:table-cell text-sm">{u.ultimo_acesso ? formatDataHoraBR(u.ultimo_acesso) : '—'}</td>
                 <td className="text-right whitespace-nowrap">
@@ -428,8 +428,8 @@ function FormUsuario({ u, aoFechar, aoSenha }: { u: UsuarioAdmin | null; aoFecha
         <Campo rotulo="Nome" htmlFor="u-nome" erro={erros.nome}><input id="u-nome" className="input" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required /></Campo>
         <Campo rotulo="Login (usuário)" htmlFor="u-login" erro={erros.login} dica="Letras, números, ponto ou hífen. Sem e-mail."><input id="u-login" className="input" autoCapitalize="none" value={f.login} onChange={(e) => setF({ ...f, login: e.target.value.toLowerCase() })} required /></Campo>
         <Campo rotulo="Perfil" htmlFor="u-perfil">
-          <select id="u-perfil" className="input" value={f.perfil} onChange={(e) => setF({ ...f, perfil: e.target.value as 'ADMIN' | 'ABASTECEDOR' })}>
-            <option value="ABASTECEDOR">Abastecedor</option><option value="ADMIN">Administrador</option>
+          <select id="u-perfil" className="input" value={f.perfil} onChange={(e) => setF({ ...f, perfil: e.target.value as Perfil })} data-testid="u-perfil">
+            <option value="ABASTECEDOR">Abastecedor</option><option value="CONFERENTE">Conferente (só consulta)</option><option value="ADMIN">Administrador</option>
           </select>
         </Campo>
         {!u && (

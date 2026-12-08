@@ -51,7 +51,7 @@ function VeiculoTitulo({ item }: { item: ItemQuadro }) {
 
 function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar }: { item: ItemQuadro; movimentoId: string; aberto: boolean; origem: string; aoNao: () => void; aoDetalhe: () => void; aoFechar: () => void }) {
   const nav = useNavigate();
-  const { usuario, admin, config } = useApp();
+  const { usuario, admin, conferente, config } = useApp();
   const toast = useToast();
   const qc = useQueryClient();
   const desfazer = useMutation({
@@ -104,7 +104,7 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar 
             {item.passageiros !== null && item.passageiros !== undefined && <Info rotulo="Passageiros (Δ)">{formatInteiro(item.passageiros)}</Info>}
           </dl>
           {!!item.flags?.length && <Flags flags={item.flags} />}
-          {(admin || item.abastecedor_id === usuario?.id) && item.abastecimento_id && (
+          {(admin || conferente || item.abastecedor_id === usuario?.id) && item.abastecimento_id && (
             <button className="btn btn-soft btn-block" onClick={aoDetalhe} data-testid="btn-ver-lancamento"><IcOlho /> Ver lançamento{item.abastecedor_id === usuario?.id ? ' / corrigir' : ''}</button>
           )}
         </>
