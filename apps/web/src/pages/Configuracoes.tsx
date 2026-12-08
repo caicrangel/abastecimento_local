@@ -20,7 +20,7 @@ type Sec = { rota: string; titulo: string; chaves: (keyof Config)[] };
 /** Seções da aba — cada uma lista as chaves de configuração que edita (usado para "restaurar padrão"). */
 const SECOES: Sec[] = [
   { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'] },
-  { rota: 'movimento', titulo: 'Movimento', chaves: ['movimento_hora_inicio', 'movimento_hora_fim', 'abertura_automatica', 'fechamento_automatico'] },
+  { rota: 'movimento', titulo: 'Movimento', chaves: ['movimento_hora_inicio', 'movimento_hora_fim', 'abertura_automatica', 'fechamento_automatico', 'abastecedor_reabre_no_plantao'] },
   { rota: 'lancamento', titulo: 'Lançamento', chaves: ['atalhos_arla', 'pedir_km', 'exigir_foto', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s', 'motivos_roleta_nao_lida'] },
   { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'roleta_salto_max', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'] },
   { rota: 'motivos', titulo: 'Motivos de não abastecimento', chaves: [] },
@@ -347,6 +347,9 @@ function SecMovimento({ c, set }: { c: Config; set: Setter }) {
       <Grupo titulo="Automação">
         <Liga rotulo="Abrir o movimento automaticamente" dica="No horário de início, se ninguém abriu. Sem isso, o primeiro lançamento abre." valor={c.abertura_automatica} aoMudar={(v) => set('abertura_automatica', v)} />
         <Liga rotulo="Fechar o movimento automaticamente" dica="No horário de fim, se todos os veículos da lista estiverem resolvidos. Pendências mantêm aberto." valor={c.fechamento_automatico} aoMudar={(v) => set('fechamento_automatico', v)} />
+      </Grupo>
+      <Grupo titulo="Permissões do abastecedor">
+        <Liga rotulo="Abastecedor pode reabrir o movimento durante o plantão" dica={`Para atualizar ou corrigir algo depois de fechar. Vale só até o fim do plantão (${c.movimento_hora_fim}); depois, só o administrador reabre. O motivo fica na auditoria.`} valor={c.abastecedor_reabre_no_plantao} aoMudar={(v) => set('abastecedor_reabre_no_plantao', v)} testid="cfg-reabre-plantao" />
       </Grupo>
     </>
   );

@@ -39,8 +39,13 @@ export async function novaSessao(browser: Browser, login: string, senha = '12345
 
 interface Pend { veiculo_id: string; numero_ordem: string; tipo: string; usa_roleta: boolean; usa_arla: boolean; tanque_diesel_l: number; ultima_roleta: number | null }
 
-/** Abre o movimento pelo Painel se ainda não houver um aberto. */
+/** Abre o movimento se ainda não houver um aberto (pelo Painel do abastecedor; pela API para o admin). */
 export async function garantirMovimento(page: Page) {
+  const atual = await (await page.request.get('/api/movimentos/atual')).json();
+  if (atual.pode_abrir) {
+    const r = await page.request.post('/api/movimentos/abrir', { data: {} });
+    if (r.ok()) return;
+  }
   await page.goto('/');
   const abrir = page.getByTestId('btn-abrir');
   const quadro = page.getByTestId('quadro');

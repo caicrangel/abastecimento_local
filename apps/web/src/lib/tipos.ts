@@ -77,6 +77,7 @@ export interface EstadoAtual {
   data_referencia_atual: string;
   movimento: ResumoMovimento | null;
   pode_abrir: boolean;
+  pode_reabrir?: boolean;
   ultimo: ResumoMovimento | null;
   quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;
 }

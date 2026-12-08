@@ -197,11 +197,18 @@ export async function fecharMovimento(movimentoId: string, usuarioId: string | n
   });
 }
 
-export async function reabrirMovimento(movimentoId: string, usuarioId: string, justificativa: string) {
+export async function reabrirMovimento(movimentoId: string, usuarioId: string, justificativa: string, admin = true) {
+  const cfg = await obterConfig();
+  const dataRef = await dataRefAgora();
   return prisma.$transaction(async (tx) => {
     const m = await tx.movimentos.findUnique({ where: { id: movimentoId } });
     if (!m) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
     if (m.status === 'ABERTO') throw erro(409, 'MOVIMENTO_JA_ABERTO', 'O movimento já está aberto.');
+    if (!admin) {
+      if (!cfg.abastecedor_reabre_no_plantao) throw erro(403, 'SEM_PERMISSAO', 'Só o administrador pode reabrir o movimento.');
+      if (isoData(m.data_referencia) !== dataRef)
+        throw erro(403, 'FORA_DO_PLANTAO', `O plantão de ${formatDataBR(isoData(m.data_referencia))} já terminou (${cfg.movimento_hora_fim}). Peça ao administrador para reabrir.`);
+    }
     const outro = await movimentoAberto(tx);
     if (outro) throw erro(409, 'ANTERIOR_ABERTO', `Feche o movimento de ${formatDataBR(isoData(outro.data_referencia))} antes de reabrir outro.`);
     try {
@@ -605,6 +612,9 @@ export async function estadoAtual(usuarioId: string | null) {
     data_referencia_atual: dataRef,
     movimento: movimento ? { ...movimento, atrasado: movimento.status === 'ABERTO' && movimento.data_referencia < dataRef } : null,
     pode_abrir: !aberto && !movimento,
+    // abastecedor reabre só o movimento do plantão em curso (o admin reabre qualquer um, em Movimento)
+    pode_reabrir:
+      !!movimento && movimento.status === 'FECHADO' && !aberto && movimento.data_referencia === dataRef && (await obterConfig()).abastecedor_reabre_no_plantao,
     ultimo,
     quadro,
     hora_texto: formatHoraBR(new Date(), fuso()),

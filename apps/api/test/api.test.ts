@@ -293,8 +293,29 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     expect((await lancar(app, marcos, { veiculo_id: vs[1].id, roleta: 5, arla_l: 0, diesel_l: 50 })).json().erro).toBe('SEM_MOVIMENTO_ABERTO');
     // abrir de novo no mesmo dia: já fechado
     expect((await post('/api/movimentos/abrir', marcos)).json().erro).toBe('MOVIMENTO_JA_FECHADO');
-    // admin reabre com justificativa
-    expect((await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'teste' })).statusCode).toBe(403);
+    // abastecedor reabre o movimento do plantão em curso, com motivo (vai para a auditoria)
+    expect((await get('/api/movimentos/atual', marcos)).json().pode_reabrir).toBe(true);
+    expect((await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: '' })).statusCode).toBe(400);
+    const r1 = await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'Corrigir um lançamento' });
+    expect(r1.statusCode, r1.body).toBe(200);
+    expect(r1.json().status).toBe('ABERTO');
+    const aud = await prisma.auditoria.findFirst({ where: { entidade: 'movimento', acao: 'REABRIR' }, orderBy: { em: 'desc' } });
+    expect(aud?.justificativa).toBe('Corrigir um lançamento');
+    expect((await post(`/api/movimentos/${m.id}/fechar`, marcos)).statusCode).toBe(200);
+
+    // plantão já terminou (movimento de outro dia): só o admin
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    const antigo = await prisma.movimentos.create({ data: { data_referencia: dataDB('2026-01-04'), status: 'FECHADO', aberto_em: new Date('2026-01-04T21:00:00Z'), aberto_por: u.id, fechado_em: new Date('2026-01-05T08:00:00Z') } });
+    const r2 = await post(`/api/movimentos/${antigo.id}/reabrir`, marcos, { justificativa: 'teste' });
+    expect(r2.statusCode).toBe(403);
+    expect(r2.json().erro).toBe('FORA_DO_PLANTAO');
+
+    // opção desligada em Configurações: abastecedor não reabre nem o do plantão
+    expect((await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { abastecedor_reabre_no_plantao: false } })).statusCode).toBe(200);
+    expect((await get('/api/movimentos/atual', marcos)).json().pode_reabrir).toBe(false);
+    const r3 = await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'teste' });
+    expect(r3.json().erro).toBe('SEM_PERMISSAO');
+    // admin reabre qualquer um, com justificativa
     expect((await post(`/api/movimentos/${m.id}/reabrir`, admin, { justificativa: 'Faltou lançar o 30102' })).statusCode).toBe(200);
   });
 

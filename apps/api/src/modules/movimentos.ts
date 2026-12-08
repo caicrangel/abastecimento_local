@@ -56,9 +56,11 @@ export async function movimentosRotas(app: FastifyInstance) {
     return resumoMovimento(m);
   });
 
-  app.post<{ Params: { id: string } }>('/api/movimentos/:id/reabrir', { config: { admin: true } }, async (req) => {
+  // admin reabre qualquer movimento; abastecedor só o do plantão em curso (se a opção estiver ligada)
+  app.post<{ Params: { id: string } }>('/api/movimentos/:id/reabrir', async (req) => {
     const { justificativa } = justificativaSchema.parse(req.body);
-    const m = await reabrirMovimento(req.params.id, usuarioDe(req).id, justificativa);
+    const u = usuarioDe(req);
+    const m = await reabrirMovimento(req.params.id, u.id, justificativa, u.perfil === 'ADMIN');
     return resumoMovimento(m);
   });
 
