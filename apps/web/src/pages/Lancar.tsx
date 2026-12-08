@@ -316,7 +316,7 @@ export function Lancar() {
                     <section key={idCampo}>
                       <Campo rotulo={cs.arla.obrigatorio ? cs.arla.rotulo : `${cs.arla.rotulo} (opcional)`} htmlFor="arla" erro={erros.arla} dica={[cs.arla.dica, veiculo.tanque_arla_l ? `Tanque de ARLA: ${formatLitros(veiculo.tanque_arla_l)} L` : ''].filter(Boolean).join(' · ') || undefined}>
                         <div className="flex flex-col gap-2">
-                          <input id="arla" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0" value={arla} onChange={(e) => setArla(e.target.value)} aria-invalid={!!erros.arla} data-testid="campo-arla" />
+                          <input id="arla" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.arla.exemplo || undefined} value={arla} onChange={(e) => setArla(e.target.value)} aria-invalid={!!erros.arla} data-testid="campo-arla" />
                           <div className="flex gap-2">
                             {config.atalhos_arla.map((v) => (
                               <button type="button" key={v} className="chip flex-1 justify-center num !text-lg" aria-pressed={parseDecimalBR(arla) === v} onClick={() => setArla(String(v))}>{v}</button>
@@ -330,7 +330,7 @@ export function Lancar() {
                   return (
                     <section key={idCampo}>
                       <Campo rotulo={cs.diesel.rotulo} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
-                        <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder="0,0" value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
+                        <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
                       </Campo>
                       {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
                     </section>
@@ -339,7 +339,7 @@ export function Lancar() {
                   return pedeCampo(config, 'km', veiculo) ? (
                     <section key={idCampo}>
                       <Campo rotulo={cs.km.obrigatorio ? cs.km.rotulo : `${cs.km.rotulo} (opcional)`} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
-                        <input id="km" className="input input-grande" inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
+                        <input id="km" className="input input-grande" inputMode="numeric" autoComplete="off" placeholder={cs.km.exemplo || undefined} value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
                       </Campo>
                     </section>
                   ) : null;

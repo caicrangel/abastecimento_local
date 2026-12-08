@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { camposExtrasSchema } from './extras';
-import { normalizarCamposSistema, CAMPOS_SISTEMA_PADRAO, camposSistemaSchema, ORDEM_CAMPOS_PADRAO, ordemCamposSchema } from './campos';
+import { mesclarCamposSistema, CAMPOS_SISTEMA_PADRAO, camposSistemaSchema, ORDEM_CAMPOS_PADRAO, ordemCamposSchema } from './campos';
 
 const cor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use #RRGGBB');
 
@@ -158,7 +158,7 @@ export function mesclarConfig(base: Config, parcial: Partial<Config> & { aparenc
     ...parcial,
     aparencia: { ...base.aparencia, ...(parcial.aparencia ?? {}) },
     tipos_padrao: { ...base.tipos_padrao, ...(parcial.tipos_padrao ?? {}) },
-    campos_sistema: normalizarCamposSistema({ ...base.campos_sistema, ...(parcial.campos_sistema ?? {}) }),
+    campos_sistema: mesclarCamposSistema(base.campos_sistema, parcial.campos_sistema),
   } as Config;
 }
 

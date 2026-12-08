@@ -11,6 +11,8 @@ test('campos do lançamento: renomear, ordem, foto opcional e km ligado valem no
     // diesel vira "Combustível (L)" e sobe para o primeiro lugar
     await admin.getByTestId('editar-campo-diesel').click();
     await admin.getByTestId('cfg-sis-rotulo').fill('Combustível (L)');
+    await expect(admin.getByTestId('cfg-sis-exemplo')).toHaveValue('0,0');
+    await admin.getByTestId('cfg-sis-exemplo').fill('120,5');
     await admin.getByTestId('fechar-campo').click();
     for (let i = 0; i < 3; i++) await admin.getByRole('button', { name: 'Subir Combustível (L)' }).click();
     await expect(admin.getByRole('button', { name: 'Subir Combustível (L)' })).toBeDisabled();
@@ -31,6 +33,9 @@ test('campos do lançamento: renomear, ordem, foto opcional e km ligado valem no
     const [v] = await pendentes(page, 1);
     await page.goto(`/lancar?veiculo=${v.veiculo_id}`);
     await expect(page.getByText('Combustível (L)')).toBeVisible();
+    await expect(page.getByTestId('campo-diesel')).toHaveAttribute('placeholder', '120,5');
+    await expect(page.getByTestId('campo-roleta')).toHaveAttribute('placeholder', '000000');
+    await expect(page.getByTestId('campo-km')).toHaveAttribute('placeholder', '000000');
     // o combustível vem antes da roleta
     const yComb = (await page.getByTestId('campo-diesel').boundingBox())!.y;
     const yRoleta = (await page.getByTestId('campo-roleta').boundingBox())!.y;

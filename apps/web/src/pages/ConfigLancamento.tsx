@@ -7,7 +7,7 @@ import { Sheet } from '../components/Sheet';
 import { IcDescer, IcLapis, IcLixo, IcMais, IcSubir } from '../components/Icones';
 import { Grupo, Liga, Linha, ListaEditavel, Numero, Opcoes, type Setter } from './Configuracoes';
 
-const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', opcoes: [], min: null, max: null });
+const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null });
 
 type Linha =
   | { chave: string; sistema: true; id: CampoSistemaId; c: CampoSistema }
@@ -178,6 +178,11 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
       <label className="filtro"><span>Nome na tela</span>
         <input className="input" value={campo.rotulo} maxLength={40} onChange={(e) => mudar({ rotulo: e.target.value })} data-testid="cfg-sis-rotulo" />
       </label>
+      {id !== 'foto' && (
+        <label className="filtro"><span>Exemplo dentro do campo (aparece apagado enquanto está vazio)</span>
+          <input className="input" value={campo.exemplo ?? ''} maxLength={30} placeholder="ex.: 0,0" onChange={(e) => mudar({ exemplo: e.target.value })} data-testid="cfg-sis-exemplo" />
+        </label>
+      )}
       <label className="filtro"><span>Texto de ajuda (opcional, aparece embaixo do campo)</span>
         <input className="input" value={campo.dica} maxLength={120} onChange={(e) => mudar({ dica: e.target.value })} />
       </label>
@@ -255,6 +260,11 @@ function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar:
           <ListaEditavel tipo="texto" itens={c.opcoes} max={20} placeholder="Nova opção" aoMudar={(v) => mudar({ opcoes: v })} testid="cfg-extra-opcoes" />
           {c.opcoes.length < 2 && <p className="campo-erro">Inclua pelo menos 2 opções.</p>}
         </div>
+      )}
+      {c.tipo !== 'sim_nao' && c.tipo !== 'opcoes' && (
+        <label className="filtro"><span>Exemplo dentro do campo (aparece apagado enquanto está vazio)</span>
+          <input className="input" value={c.exemplo ?? ''} maxLength={30} placeholder={c.tipo === 'decimal' ? 'ex.: 0,0' : c.tipo === 'inteiro' ? 'ex.: 0' : 'ex.: Nível normal'} onChange={(e) => mudar({ exemplo: e.target.value })} data-testid="cfg-extra-exemplo" />
+        </label>
       )}
       <label className="filtro"><span>Texto de ajuda (opcional, aparece embaixo do campo)</span>
         <input className="input" value={c.dica} maxLength={120} onChange={(e) => mudar({ dica: e.target.value })} />

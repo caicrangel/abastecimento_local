@@ -27,6 +27,8 @@ export const campoExtraSchema = z
     tipos_veiculo: z.array(z.enum(['ONIBUS', 'APOIO', 'MAQUINA'])).max(3),
     unidade: z.string().trim().max(12).optional().default(''),
     dica: z.string().trim().max(120).optional().default(''),
+    /** Exemplo apagado dentro do campo vazio (placeholder). */
+    exemplo: z.string().trim().max(30).optional().default(''),
     opcoes: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
     min: z.number().nullable().optional().default(null),
     max: z.number().nullable().optional().default(null),

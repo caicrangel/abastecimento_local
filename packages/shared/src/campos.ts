@@ -13,6 +13,8 @@ export type CampoSistemaId = (typeof CAMPOS_SISTEMA)[number];
 export const campoSistemaSchema = z.object({
   rotulo: z.string().trim().min(1, 'Informe o nome do campo').max(40),
   dica: z.string().trim().max(120).optional().default(''),
+  /** Exemplo que aparece apagado dentro do campo vazio (placeholder). */
+  exemplo: z.string().trim().max(30).optional().default(''),
   ativo: z.boolean(),
   obrigatorio: z.boolean(),
   /** Tipos de veículo que pedem o campo (vazio = todos). Roleta e ARLA ainda dependem do cadastro do veículo. */
@@ -47,13 +49,20 @@ export const CAMPO_SISTEMA_INFO: Record<CampoSistemaId, { tipo: string; alimenta
 };
 
 export const CAMPOS_SISTEMA_PADRAO: CamposSistema = {
-  roleta: { rotulo: 'Roleta', dica: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  foto: { rotulo: 'Foto do odômetro', dica: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  arla: { rotulo: 'ARLA (L)', dica: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  diesel: { rotulo: 'Diesel (L)', dica: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  km: { rotulo: 'Odômetro (km)', dica: '', ativo: false, obrigatorio: false, tipos_veiculo: [] },
+  roleta: { rotulo: 'Roleta', dica: '', exemplo: '000000', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  foto: { rotulo: 'Foto do odômetro', dica: '', exemplo: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  arla: { rotulo: 'ARLA (L)', dica: '', exemplo: '0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  diesel: { rotulo: 'Diesel (L)', dica: '', exemplo: '0,0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  km: { rotulo: 'Odômetro (km)', dica: '', exemplo: '000000', ativo: false, obrigatorio: false, tipos_veiculo: [] },
 };
 export const ORDEM_CAMPOS_PADRAO = CAMPOS_SISTEMA.map((c) => SIS + c);
+
+/** Junta campo a campo: o que foi salvo antes de existir uma propriedade nova recebe o padrão dela. */
+export function mesclarCamposSistema(base: CamposSistema, parcial?: Partial<Record<CampoSistemaId, Partial<CampoSistema>>>): CamposSistema {
+  const out = { ...base };
+  for (const id of CAMPOS_SISTEMA) if (parcial?.[id]) out[id] = { ...base[id], ...parcial[id] } as CampoSistema;
+  return normalizarCamposSistema(out);
+}
 
 /** Regras que não mudam: diesel sempre ligado, obrigatório e para todos; roleta é sempre obrigatória (ou “não consegui ler”). */
 export function normalizarCamposSistema(c: CamposSistema): CamposSistema {

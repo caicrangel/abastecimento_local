@@ -55,3 +55,15 @@ describe('campos do lançamento', () => {
     expect(validarVolumes({ ...base, arlaOpcional: true }).erros.arla).toBeUndefined();
   });
 });
+
+describe('exemplo (placeholder) dos campos', () => {
+  it('padrão traz os exemplos e configuração salva antes deles recebe o padrão', () => {
+    expect(CONFIG_PADRAO.campos_sistema.diesel.exemplo).toBe('0,0');
+    const salvoAntigo = { campos_sistema: { diesel: { rotulo: 'Combustível', dica: '', ativo: true, obrigatorio: true, tipos_veiculo: [] } } };
+    const c = mesclarConfig(CONFIG_PADRAO, salvoAntigo as never);
+    expect(c.campos_sistema.diesel).toMatchObject({ rotulo: 'Combustível', exemplo: '0,0' });
+    expect(c.campos_sistema.roleta.exemplo).toBe('000000');
+    const vazio = mesclarConfig(CONFIG_PADRAO, { campos_sistema: { ...CONFIG_PADRAO.campos_sistema, arla: { ...CONFIG_PADRAO.campos_sistema.arla, exemplo: '' } } });
+    expect(vazio.campos_sistema.arla.exemplo).toBe('');
+  });
+});

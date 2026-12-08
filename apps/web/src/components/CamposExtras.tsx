@@ -65,6 +65,7 @@ export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, pr
                   inputMode={c.tipo === 'inteiro' ? 'numeric' : c.tipo === 'decimal' ? 'decimal' : 'text'}
                   autoComplete="off"
                   maxLength={c.tipo === 'texto' ? 200 : 20}
+                  placeholder={c.exemplo || undefined}
                   value={v}
                   onChange={(e) => mudar(c.id, c.tipo === 'inteiro' ? e.target.value.replace(/[^\d-]/g, '') : e.target.value)}
                   aria-invalid={!!erro}

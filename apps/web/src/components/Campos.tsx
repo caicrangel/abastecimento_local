@@ -86,7 +86,7 @@ export function CampoRoleta({
             pattern="[0-9]*"
             autoComplete="off"
             enterKeyHint="next"
-            placeholder="000000"
+            placeholder={config.campos_sistema.roleta.exemplo || undefined}
             value={l.valor}
             autoFocus={autoFocus}
             onChange={(e) => set({ ...l, valor: e.target.value.replace(/\D/g, ''), confirma: false })}
