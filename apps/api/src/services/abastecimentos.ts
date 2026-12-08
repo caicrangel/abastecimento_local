@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, formatHoraBR, validarVolumes, FLAGS } from '@cbh/shared';
+import { arred1, camposDoVeiculo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
@@ -13,6 +13,7 @@ export interface EntradaLancamento extends DadosLeitura {
   veiculo_id: string;
   diesel_l: number | null;
   arla_l?: number | null;
+  extras?: string | Record<string, unknown> | null;
   odometro_km?: number | null;
   registrado_em_aparelho?: string | null;
 }
@@ -54,6 +55,7 @@ export async function serializarAbastecimento(id: string) {
     registrado_em_aparelho: a.registrado_em_aparelho,
     flags: [...a.flags, ...(mv?.roleta_flags ?? [])],
     justificativa: a.justificativa,
+    extras: (a.extras ?? {}) as ValoresExtras,
     roleta: num(mv?.roleta),
     roleta_anterior: num(mv?.roleta_anterior),
     passageiros: mv?.passageiros ?? null,
@@ -100,6 +102,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
     throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
   }
   if (!foto && cfg.exigir_foto) throw erro(400, 'VALIDACAO', 'A foto do odômetro é obrigatória.', { campos: { foto: 'Tire a foto do odômetro.' } });
+  const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras);
 
   const dataRef = isoData(m.data_referencia)!;
   // valida a leitura antes de gravar a foto
@@ -128,6 +131,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
           foto_bytes: salvo.bytes,
           registrado_em_aparelho: e.registrado_em_aparelho ? new Date(e.registrado_em_aparelho) : null,
           flags: vol.flags,
+          extras,
         },
       });
       const dadosMv = {
@@ -174,7 +178,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
         entidade: 'abastecimento',
         entidade_id: a.id,
         acao: 'CRIAR',
-        depois: { numero_ordem: veiculo.numero_ordem, diesel_l: e.diesel_l, arla_l: e.arla_l, roleta: e.roleta ?? null, flags: vol.flags },
+        depois: { numero_ordem: veiculo.numero_ordem, diesel_l: e.diesel_l, arla_l: e.arla_l, roleta: e.roleta ?? null, flags: vol.flags, ...(Object.keys(extras).length ? { extras } : {}) },
         usuario_id: usuarioId,
       });
       return a.id;
@@ -196,23 +200,13 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
 export async function corrigir(
   id: string,
   usuario: { id: string; perfil: string },
-  e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null; justificativa?: string | null },
+  e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null; extras?: Record<string, unknown> | null; justificativa?: string | null },
 ) {
   const cfg = await obterConfig();
   return prisma.$transaction(async (tx) => {
     const a = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
     if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
-    const admin = usuario.perfil === 'ADMIN';
-    if (!admin) {
-      if (a.usuario_id !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode corrigir os seus lançamentos.');
-      if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
-      const min = (Date.now() - a.registrado_em.getTime()) / 60_000;
-      if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(a.movimento.data_referencia))) {
-        throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min e o plantão já terminou. Peça a correção ao administrador.`);
-      }
-    } else if (!e.justificativa || e.justificativa.trim().length < 3) {
-      throw erro(400, 'VALIDACAO', 'Informe a justificativa da correção.', { campos: { justificativa: 'Obrigatória' } });
-    }
+    await exigirPodeCorrigir(a, usuario, e.justificativa);
     const mv = await tx.movimento_veiculos.findUniqueOrThrow({
       where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
     });
@@ -237,7 +231,10 @@ export async function corrigir(
       leitura = await processarLeitura(tx, a.veiculo, isoData(a.movimento.data_referencia)!, e, usuario.id, cfg);
     }
     const flags = [...new Set([...vol.flags, FLAGS.EDITADO])];
-    const antes = { diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), odometro_km: a.odometro_km, roleta: num(mv.roleta), roleta_nao_lida_motivo: mv.roleta_nao_lida_motivo };
+    // extras: só mexe se vieram; campos que não valem mais (desativados) são preservados
+    const extrasAntes = (a.extras ?? {}) as ValoresExtras;
+    const extras = e.extras !== undefined && e.extras !== null ? { ...limparDoVeiculo(cfg.campos_extras, a.veiculo.tipo, extrasAntes), ...checarExtras(cfg.campos_extras, a.veiculo.tipo, e.extras) } : extrasAntes;
+    const antes = { diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), odometro_km: a.odometro_km, roleta: num(mv.roleta), roleta_nao_lida_motivo: mv.roleta_nao_lida_motivo, ...(e.extras ? { extras: extrasAntes } : {}) };
     await tx.abastecimentos.update({
       where: { id },
       data: {
@@ -245,14 +242,86 @@ export async function corrigir(
         arla_l: a.veiculo.usa_arla && arla !== null ? arred1(arla) : null,
         odometro_km: e.odometro_km !== undefined ? e.odometro_km : a.odometro_km,
         flags,
+        extras,
         justificativa: e.justificativa?.trim() || a.justificativa,
       },
     });
     if (leitura) await tx.movimento_veiculos.update({ where: { id: mv.id }, data: { ...leitura, atualizado_por: usuario.id } });
-    const depois = { diesel_l: diesel, arla_l: arla, odometro_km: e.odometro_km ?? a.odometro_km, roleta: e.roleta ?? num(mv.roleta), roleta_nao_lida_motivo: e.roleta_nao_lida_motivo ?? mv.roleta_nao_lida_motivo };
+    const depois = { diesel_l: diesel, arla_l: arla, odometro_km: e.odometro_km ?? a.odometro_km, roleta: e.roleta ?? num(mv.roleta), roleta_nao_lida_motivo: e.roleta_nao_lida_motivo ?? mv.roleta_nao_lida_motivo, ...(e.extras ? { extras } : {}) };
     await auditar(tx, { entidade: 'abastecimento', entidade_id: id, acao: 'CORRIGIR', antes, depois, justificativa: e.justificativa ?? null, usuario_id: usuario.id });
     return id;
   });
+}
+
+type ComMovimento = { usuario_id: string; registrado_em: Date; movimento: { status: string; data_referencia: Date } };
+
+/** Quem pode corrigir (dados ou foto): admin com justificativa; o abastecedor, os seus, na janela ou no plantão. */
+async function exigirPodeCorrigir(a: ComMovimento, usuario: { id: string; perfil: string }, justificativa: string | null | undefined) {
+  const cfg = await obterConfig();
+  if (usuario.perfil !== 'ADMIN') {
+    if (a.usuario_id !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode corrigir os seus lançamentos.');
+    if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
+    const min = (Date.now() - a.registrado_em.getTime()) / 60_000;
+    if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(a.movimento.data_referencia))) {
+      throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min e o plantão já terminou. Peça a correção ao administrador.`);
+    }
+  } else if (!justificativa || justificativa.trim().length < 3) {
+    throw erro(400, 'VALIDACAO', 'Informe a justificativa da correção.', { campos: { justificativa: 'Obrigatória' } });
+  }
+}
+
+/** Aceita o JSON (texto do multipart ou objeto) e valida contra os campos configurados. */
+function checarExtras(campos: CampoExtra[], tipoVeiculo: string, bruto: unknown): ValoresExtras {
+  let entrada: Record<string, unknown> = {};
+  if (typeof bruto === 'string' && bruto.trim()) {
+    try {
+      entrada = JSON.parse(bruto);
+    } catch {
+      throw erro(400, 'VALIDACAO', 'Campos extras inválidos.');
+    }
+  } else if (bruto && typeof bruto === 'object') entrada = bruto as Record<string, unknown>;
+  const r = validarExtras(campos, tipoVeiculo, entrada);
+  if (Object.keys(r.erros).length) {
+    throw erro(400, 'VALIDACAO', Object.values(r.erros)[0], { campos: Object.fromEntries(Object.entries(r.erros).map(([k, v]) => [`extra_${k}`, v])) });
+  }
+  return r.valores;
+}
+
+/** Remove os valores dos campos que valem para o veículo (a correção manda todos de novo; vazio = apagar). */
+function limparDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, atuais: ValoresExtras): ValoresExtras {
+  const ids = new Set(camposDoVeiculo(campos, tipoVeiculo).map((c) => c.id));
+  return Object.fromEntries(Object.entries(atuais).filter(([k]) => !ids.has(k)));
+}
+
+/** Troca a foto do odômetro (abastecedor no plantão / janela; admin com justificativa). */
+export async function trocarFoto(id: string, usuario: { id: string; perfil: string }, foto: Buffer, justificativa: string | null) {
+  const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+  if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+  await exigirPodeCorrigir(a, usuario, justificativa);
+  const salvo = await salvarFoto(foto, a.veiculo.numero_ordem);
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.abastecimentos.update({
+        where: { id },
+        data: { foto_path: salvo.rel, foto_bytes: salvo.bytes, flags: [...new Set([...a.flags, FLAGS.EDITADO])], justificativa: justificativa?.trim() || a.justificativa },
+      });
+      await auditar(tx, {
+        entidade: 'abastecimento',
+        entidade_id: id,
+        acao: 'TROCAR_FOTO',
+        antes: { foto_path: a.foto_path, foto_bytes: a.foto_bytes },
+        depois: { foto_path: salvo.rel, foto_bytes: salvo.bytes },
+        justificativa: justificativa?.trim() || null,
+        usuario_id: usuario.id,
+      });
+    });
+  } catch (err) {
+    await apagarFoto(salvo.rel);
+    throw err;
+  }
+  // a foto anterior sai do disco (o caminho fica registrado na auditoria)
+  await apagarFoto(a.foto_path);
+  return id;
 }
 
 export async function excluir(id: string, usuarioId: string, justificativa: string) {

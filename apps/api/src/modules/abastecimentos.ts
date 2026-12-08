@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
@@ -8,7 +9,7 @@ import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
 import { caminhoAbsoluto, caminhoThumb, FOTO_MAX_BYTES, validarTipo } from '../lib/fotos';
 import { usuarioDe } from '../plugins/auth';
-import { corrigir, excluir, lancar, serializarAbastecimento } from '../services/abastecimentos';
+import { corrigir, excluir, lancar, serializarAbastecimento, trocarFoto } from '../services/abastecimentos';
 import { movimentoAberto } from '../services/movimentos';
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -94,6 +95,29 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     return serializarAbastecimento(id);
   });
 
+  // troca da foto do odômetro (multipart: foto + justificativa opcional)
+  app.put<{ Params: { id: string } }>('/api/abastecimentos/:id/foto', async (req) => {
+    const u = usuarioDe(req);
+    if (!req.isMultipart()) throw erro(400, 'VALIDACAO', 'Envie a foto como multipart/form-data.');
+    let foto: Buffer | null = null;
+    let justificativa: string | null = null;
+    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 1 } })) {
+      if (parte.type === 'file') {
+        const buf = await parte.toBuffer();
+        if (parte.file.truncated) throw erro(413, 'FOTO_INVALIDA', 'Foto grande demais (máx. 8 MB).');
+        if (buf.length) {
+          validarTipo(parte.mimetype, buf);
+          foto = buf;
+        }
+      } else if (parte.fieldname === 'justificativa') {
+        justificativa = String(parte.value ?? '').slice(0, 500);
+      }
+    }
+    if (!foto) throw erro(400, 'VALIDACAO', 'Tire a nova foto do odômetro.', { campos: { foto: 'Obrigatória' } });
+    const id = await trocarFoto(req.params.id, u, foto, justificativa);
+    return serializarAbastecimento(id);
+  });
+
   app.delete<{ Params: { id: string } }>('/api/abastecimentos/:id', { config: { admin: true } }, async (req) => {
     const u = usuarioDe(req);
     const { justificativa } = justificativaSchema.parse(req.body ?? {});
@@ -112,7 +136,11 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     } catch {
       throw erro(404, 'NAO_ENCONTRADO', 'Arquivo da foto não encontrado.');
     }
-    reply.header('Cache-Control', 'private, max-age=86400');
+    // a foto pode ser trocada na correção: o navegador revalida (304 barato) em vez de guardar 1 dia
+    const etag = `"${createHash('sha1').update(rel).digest('hex').slice(0, 20)}"`;
+    reply.header('Cache-Control', 'private, no-cache');
+    reply.header('ETag', etag);
+    if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     reply.type('image/jpeg');
     return reply.send(createReadStream(abs));
   });

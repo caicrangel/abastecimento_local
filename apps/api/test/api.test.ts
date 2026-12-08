@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
-import { criarUsuario, criarVeiculos, entrar, lancar, limparBanco, novoApp, prisma } from './helpers';
+import { criarUsuario, criarVeiculos, entrar, fotoJpeg, lancar, limparBanco, multipart, novoApp, prisma } from './helpers';
 import { abrirMovimento } from '../src/services/movimentos';
 import { jobFechamento } from '../src/jobs';
 import { dataDB } from '../src/lib/util';
@@ -411,4 +411,81 @@ describe('admin: correção, exclusão, dashboard e relatórios', () => {
     expect(pub.motivos.length).toBeGreaterThan(3);
     expect((await app.inject({ method: 'GET', url: '/api/configuracoes/aparencia' })).json().cor_destaque).toBe('#00AAFF');
   });
+
+  it('campos extras: configura, aparece para o abastecedor, valida, corrige e sai no R2', async () => {
+    const vs = await criarVeiculos(2);
+    await prisma.veiculos.update({ where: { id: vs[1].id }, data: { tipo: 'MAQUINA' } });
+    const campos = [
+      { id: 'nivel_oleo', rotulo: 'Nível do óleo', tipo: 'opcoes', obrigatorio: true, ativo: true, tipos_veiculo: ['ONIBUS'], opcoes: ['OK', 'Baixo', 'Completado'] },
+      { id: 'pneus_calibrados', rotulo: 'Pneus calibrados', tipo: 'sim_nao', obrigatorio: false, ativo: true, tipos_veiculo: [] },
+      { id: 'temperatura', rotulo: 'Temperatura', tipo: 'decimal', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '°C', min: 0, max: 130 },
+    ];
+    // opções com menos de 2 itens: recusado
+    const ruim = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [{ ...campos[0], opcoes: ['OK'] }] } });
+    expect(ruim.statusCode).toBe(400);
+    const ok = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: campos } });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect((await get('/api/configuracoes/publico', marcos)).json().campos_extras).toHaveLength(3);
+
+    await abrir();
+    // obrigatório faltando → 400 apontando o campo
+    const falta = await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    expect(falta.statusCode).toBe(400);
+    expect(falta.json().campos).toHaveProperty('extra_nivel_oleo');
+    const fora = await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ nivel_oleo: 'OK', temperatura: '200' }) });
+    expect(fora.json().campos).toHaveProperty('extra_temperatura');
+    const r = await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ nivel_oleo: 'Baixo', pneus_calibrados: 'sim', temperatura: '88,5', inventado: 'x' }) });
+    expect(r.statusCode, r.body).toBe(201);
+    expect(r.json().extras).toEqual({ nivel_oleo: 'Baixo', pneus_calibrados: true, temperatura: 88.5 });
+    // máquina: o campo só de ônibus não é pedido
+    const maq = await lancar(app, marcos, { veiculo_id: vs[1].id, roleta: 1, arla_l: 0, diesel_l: 30 });
+    expect(maq.statusCode, maq.body).toBe(201);
+
+    // correção dos extras (vazio apaga o opcional)
+    const c = await patch(`/api/abastecimentos/${r.json().id}`, marcos, { extras: { nivel_oleo: 'Completado', pneus_calibrados: '' } });
+    expect(c.statusCode, c.body).toBe(200);
+    expect(c.json().extras).toEqual({ nivel_oleo: 'Completado' });
+
+    const r2 = (await get('/api/relatorios/R2', admin)).json();
+    expect(r2.colunas.map((x: { titulo: string }) => x.titulo)).toEqual(expect.arrayContaining(['Nível do óleo', 'Pneus calibrados', 'Temperatura (°C)']));
+    expect(r2.linhas.find((l: { numero_ordem: string }) => l.numero_ordem === '30101')).toMatchObject({ extra_nivel_oleo: 'Completado', extra_pneus_calibrados: '' });
+
+    // desativado: deixa de ser exigido, e o valor já gravado é preservado numa correção
+    await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: campos.map((x) => ({ ...x, ativo: false })) } });
+    const c2 = await patch(`/api/abastecimentos/${r.json().id}`, marcos, { diesel_l: 51, extras: {} });
+    expect(c2.statusCode, c2.body).toBe(200);
+    expect(c2.json().extras).toEqual({ nivel_oleo: 'Completado' });
+  });
+
+  it('troca a foto do lançamento: abastecedor (os seus) e admin (com justificativa)', async () => {
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    const l = (await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 })).json();
+    const antes = (await prisma.abastecimentos.findUniqueOrThrow({ where: { id: l.id } })).foto_path;
+    const etag1 = (await get(`/api/fotos/${l.id}`, marcos)).headers.etag;
+    const enviar = (cookie: string, campos: Record<string, string> = {}, comFoto = true) =>
+      fotoJpeg().then((f) => {
+        const m = multipart(campos, comFoto ? f : undefined);
+        return app.inject({ method: 'PUT', url: `/api/abastecimentos/${l.id}/foto`, payload: m.payload, headers: { ...m.headers, cookie } });
+      });
+    expect((await enviar(joana)).statusCode).toBe(403);
+    expect((await enviar(marcos, {}, false)).statusCode).toBe(400);
+    const ok = await enviar(marcos);
+    expect(ok.statusCode, ok.body).toBe(200);
+    const depois = (await prisma.abastecimentos.findUniqueOrThrow({ where: { id: l.id } })).foto_path;
+    expect(depois).not.toBe(antes);
+    expect(ok.json().flags).toContain('EDITADO');
+    const aud = await prisma.auditoria.findFirst({ where: { entidade_id: l.id, acao: 'TROCAR_FOTO' } });
+    expect(aud?.antes).toMatchObject({ foto_path: antes });
+    // o navegador recebe outra versão (ETag muda) e revalida a que já tem
+    const f2 = await get(`/api/fotos/${l.id}`, marcos);
+    expect(f2.headers.etag).not.toBe(etag1);
+    expect(f2.headers['cache-control']).toContain('no-cache');
+    const f304 = await app.inject({ method: 'GET', url: `/api/fotos/${l.id}`, headers: { cookie: marcos, 'if-none-match': String(f2.headers.etag) } });
+    expect(f304.statusCode).toBe(304);
+    // admin precisa de justificativa
+    expect((await enviar(admin)).statusCode).toBe(400);
+    expect((await enviar(admin, { justificativa: 'Foto tremida' })).statusCode).toBe(200);
+  });
 });
+

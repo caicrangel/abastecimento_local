@@ -122,6 +122,7 @@ export interface Abastecimento {
   arla_l: number | null;
   diesel_l: number;
   odometro_km: number | null;
+  extras?: Record<string, number | string | boolean>;
   tem_foto: boolean;
   registrado_em: string;
   flags: string[];

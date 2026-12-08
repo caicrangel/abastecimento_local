@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import {
+  formatarExtra,
+  type ValorExtra,
   dataLocalISO,
   diasSemAbastecer,
   FLAG_LABEL,
@@ -158,6 +160,8 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
       abastecedor: a.usuario.nome,
       flags: flagTxt([...a.flags, ...(mv?.roleta_flags ?? [])]),
       foto: a.foto_path === 'REMOVIDA' ? null : `${base}/api/fotos/${a.id}`,
+      // campos extras configurados pelo admin, uma coluna por campo
+      ...Object.fromEntries(cfg.campos_extras.map((c) => [`extra_${c.id}`, formatarExtra({ tipo: c.tipo, unidade: '' }, (a.extras as Record<string, ValorExtra> | null)?.[c.id])])),
     };
   });
   const tipos: Record<string, TipoCol> = {
@@ -168,7 +172,10 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
   return {
     codigo: 'R2',
     titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.de} a ${p.ate}`,
-    colunas: cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
+    colunas: [
+      ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
+      ...cfg.campos_extras.map((c) => ({ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol })),
+    ],
     linhas,
   };
 }

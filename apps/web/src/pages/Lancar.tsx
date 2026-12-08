@@ -10,6 +10,7 @@ import { enviarLancamento, fila } from '../lib/fila';
 import { uuid } from '../lib/uuid';
 import type { VeiculoPendente } from '../lib/tipos';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from '../components/Campos';
+import { CamposExtras, checarExtrasForm, extrasVazios, InfoExtras, type EstadoExtras } from '../components/CamposExtras';
 import { IcAlerta, IcCamera, IcSemRede, IcX } from '../components/Icones';
 import { Progresso } from '../components/Progresso';
 import { Sheet } from '../components/Sheet';
@@ -52,6 +53,7 @@ export function Lancar() {
   const [arla, setArla] = useState('');
   const [diesel, setDiesel] = useState('');
   const [km, setKm] = useState('');
+  const [extras, setExtras] = useState<EstadoExtras>(extrasVazios());
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erroGeral, setErroGeral] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState(false);
@@ -64,6 +66,8 @@ export function Lancar() {
   const veiculo = lista.find((v) => v.veiculo_id === veiculoId) ?? null;
 
   useEffect(() => () => { if (fotoUrl) URL.revokeObjectURL(fotoUrl); }, [fotoUrl]);
+  // ao abrir o lançamento, busca a configuração atual (campos extras novos aparecem na hora)
+  useEffect(() => { void qc.invalidateQueries({ queryKey: ['config-publica'] }); }, [qc]);
 
   const limpar = (manterVeiculo = false) => {
     clientUuid.current = uuid();
@@ -73,6 +77,7 @@ export function Lancar() {
     setArla('');
     setDiesel('');
     setKm('');
+    setExtras(extrasVazios());
     setErros({});
     setErroGeral(null);
     setConfirmar(false);
@@ -151,6 +156,7 @@ export function Lancar() {
     }
     if (config.exigir_foto && !foto) e.foto = 'Tire a foto do odômetro.';
     if (config.pedir_km && km && parseInteiro(km) === null) e.km = 'Km inválido.';
+    for (const [k, v] of Object.entries(checarExtrasForm(config.campos_extras, veiculo.tipo, extras).erros)) e[`extra_${k}`] = v;
     return e;
   };
 
@@ -182,6 +188,8 @@ export function Lancar() {
       if (l.confirma_leitura) campos.confirma_leitura = 'true';
     }
     if (config.pedir_km && km) campos.odometro_km = km;
+    const ex = checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores;
+    if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
     const id = veiculo.veiculo_id;
     try {
@@ -320,6 +328,8 @@ export function Lancar() {
               </section>
             )}
 
+            <CamposExtras campos={config.campos_extras} tipoVeiculo={veiculo.tipo} valores={extras} set={(v) => { setExtras(v); setErros((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('extra_')))); }} erros={erros} />
+
             {erroGeral && (
               <div className="card card-pad border-2 border-bad flex gap-3 items-start" role="alert" data-testid="erro-envio">
                 <IcSemRede className="text-bad shrink-0" />
@@ -343,6 +353,7 @@ export function Lancar() {
             {veiculo.usa_arla && <Info rotulo="ARLA"><span className="num text-xl">{formatLitros(parseDecimalBR(arla))} L</span></Info>}
             <Info rotulo="Diesel"><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))} L</span></Info>
             <Info rotulo="Foto">{foto ? 'OK' : '—'}</Info>
+            <InfoExtras campos={config.campos_extras} valores={checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores} />
           </dl>
           {fotoUrl && <img src={fotoUrl} alt="" className="w-full max-h-48 object-contain rounded-[var(--r-sm)] bg-surface-2 mb-4" />}
           {erroGeral && <p className="campo-erro mb-3" role="alert">{erroGeral}</p>}

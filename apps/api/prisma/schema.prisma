@@ -149,6 +149,8 @@ model abastecimentos {
   registrado_em_aparelho DateTime? @db.Timestamptz(6)
   flags                  String[]  @default([])
   justificativa          String?
+  /// valores dos campos extras configurados pelo admin: { id_do_campo: valor }
+  extras                 Json      @default("{}")
   criado_em              DateTime  @default(now()) @db.Timestamptz(6)
   atualizado_em          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
 

@@ -72,12 +72,15 @@ export const abastecimentoSchema = leituraSchema.extend({
   diesel_l: decimalBR,
   odometro_km: inteiroBR.optional(),
   registrado_em_aparelho: z.string().datetime({ offset: true }).nullish(),
+  /** JSON com os campos extras ({ id: valor }); no multipart chega como texto. */
+  extras: z.union([z.string(), z.record(z.string(), z.unknown())]).nullish(),
 });
 
 export const abastecimentoEditarSchema = leituraSchema.extend({
   arla_l: decimalBR.optional(),
   diesel_l: decimalBR.optional(),
   odometro_km: inteiroBR.optional(),
+  extras: z.record(z.string(), z.unknown()).nullish(),
   justificativa: z.string().trim().max(500).nullish(),
 });
 

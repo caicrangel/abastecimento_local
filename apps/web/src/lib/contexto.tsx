@@ -35,8 +35,9 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
     queryKey: ['config-publica'],
     queryFn: () => api<ConfigApp>('/api/configuracoes/publico'),
     enabled: !!usuario && !usuario.trocar_senha,
-    staleTime: 60_000,
-    refetchInterval: 120_000,
+    staleTime: 20_000,
+    // campos extras / regras novas chegam no aparelho sem precisar recarregar
+    refetchInterval: 30_000,
   });
   const [previa, setPrevia] = useState<Aparencia | null>(null);
 

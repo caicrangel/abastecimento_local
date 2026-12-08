@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { camposExtrasSchema } from './extras';
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
 const cor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use #RRGGBB');
@@ -63,6 +64,8 @@ export const configSchema = z.object({
   fila_offline: z.boolean(),
   intervalo_atualizacao_s: z.number().int().min(3).max(120),
   motivos_roleta_nao_lida: z.array(z.string().min(1).max(80)).min(1).max(20),
+  /** Campos que o admin cria para o abastecedor informar no lançamento. */
+  campos_extras: camposExtrasSchema,
   // ---- Tipos de veículo (padrões ao cadastrar)
   tipos_padrao: z.object({ ONIBUS: tipoPadraoSchema, APOIO: tipoPadraoSchema, MAQUINA: tipoPadraoSchema }),
   // ---- Fotos
@@ -121,6 +124,7 @@ export const CONFIG_PADRAO: Config = {
   fila_offline: true,
   intervalo_atualizacao_s: 10,
   motivos_roleta_nao_lida: ['Veículo fora da garagem', 'Visor da roleta apagado ou com defeito', 'Outro'],
+  campos_extras: [],
   tipos_padrao: {
     ONIBUS: { usa_roleta: true, usa_arla: true, controla_pendencia: true },
     APOIO: { usa_roleta: false, usa_arla: false, controla_pendencia: true },
@@ -180,6 +184,7 @@ export type ConfigPublica = Pick<
   | 'fila_offline'
   | 'intervalo_atualizacao_s'
   | 'motivos_roleta_nao_lida'
+  | 'campos_extras'
   | 'foto_lado_max_px'
   | 'foto_qualidade'
   | 'aparencia'
@@ -189,11 +194,11 @@ export function configPublica(c: Config): ConfigPublica {
   const {
     movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
-    motivos_roleta_nao_lida, foto_lado_max_px, foto_qualidade, aparencia,
+    motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   } = c;
   return {
     movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
-    motivos_roleta_nao_lida, foto_lado_max_px, foto_qualidade, aparencia,
+    motivos_roleta_nao_lida, campos_extras, foto_lado_max_px, foto_qualidade, aparencia,
   };
 }

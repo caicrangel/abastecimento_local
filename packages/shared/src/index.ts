@@ -7,5 +7,6 @@ export * from './volumes';
 export * from './fechamento';
 export * from './rotulos';
 export * from './alertas';
+export * from './extras';
 export * from './config';
 export * from './schemas';

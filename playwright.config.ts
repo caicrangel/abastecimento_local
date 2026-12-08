@@ -25,12 +25,12 @@ export default defineConfig({
     launchOptions: process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {},
   },
   projects: [
-    { name: 'pixel-7', use: { ...devices['Pixel 7'] }, testIgnore: /reabrir/ },
+    { name: 'pixel-7', use: { ...devices['Pixel 7'] }, testIgnore: /reabrir|campos-extras/ },
     // descritor do iPhone 13 rodando no Chromium (viewport/toque/UA do iPhone)
-    { name: 'iphone-13', use: { ...devices['iPhone 13'], browserName: 'chromium' }, testIgnore: /reabrir/ },
+    { name: 'iphone-13', use: { ...devices['iPhone 13'], browserName: 'chromium' }, testIgnore: /reabrir|campos-extras/ },
     { name: 'computador', use: { viewport: { width: 1440, height: 900 } }, testMatch: /admin|configuracoes|planilha|responsivo/ },
     // fecha a noite inteira: roda por último, depois dos demais
-    { name: 'fim-de-noite', use: { ...devices['Pixel 7'] }, testMatch: /reabrir/, dependencies: ['pixel-7', 'iphone-13', 'computador'] },
+    { name: 'fim-de-noite', use: { ...devices['Pixel 7'] }, testMatch: /reabrir|campos-extras/, dependencies: ['pixel-7', 'iphone-13', 'computador'] },
   ],
   webServer: process.env.E2E_URL
     ? undefined

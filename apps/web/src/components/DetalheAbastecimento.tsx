@@ -6,14 +6,17 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { Abastecimento } from '../lib/tipos';
 import { Flags } from './AcoesVeiculo';
+import { comprimirFoto } from '../lib/foto';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraVazia, type EstadoLeitura } from './Campos';
-import { IcCadeado, IcLapis, IcLixo } from './Icones';
+import { CamposExtras, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras } from './CamposExtras';
+import { IcCadeado, IcCamera, IcLapis, IcLixo } from './Icones';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
 
 const ROTULO_ACAO: Record<string, string> = {
   CRIAR: 'Lançado',
   CORRIGIR: 'Corrigido',
+  TROCAR_FOTO: 'Foto trocada',
   EXCLUIR: 'Excluído',
 };
 
@@ -58,6 +61,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
               <Info rotulo="Abastecedor">{a.abastecedor}</Info>
               <Info rotulo="Registrado">{formatDataHoraBR(a.registrado_em)}</Info>
               {a.odometro_km !== null && <Info rotulo="Odômetro">{formatInteiro(a.odometro_km)} km</Info>}
+              <InfoExtras campos={config.campos_extras} valores={a.extras} />
             </dl>
             {!!a.flags.length && <Flags flags={a.flags} />}
             {a.justificativa && <p className="text-sm">Justificativa: <i>{a.justificativa}</i></p>}
@@ -103,7 +107,25 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
 }
 
 function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
-  const { admin } = useApp();
+  const { admin, config } = useApp();
+  const [extras, setExtras] = useState<EstadoExtras>(() => extrasParaForm(a.extras));
+  const [errosExtras, setErrosExtras] = useState<Record<string, string>>({});
+  const [foto, setFoto] = useState<Blob | null>(null);
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [processando, setProcessando] = useState(false);
+  const aoFoto = async (f: File | undefined) => {
+    if (!f) return;
+    setProcessando(true);
+    try {
+      const b = await comprimirFoto(f, config.foto_lado_max_px, config.foto_qualidade);
+      setFoto(b);
+      setFotoUrl(URL.createObjectURL(b));
+    } catch {
+      setErro('Não foi possível ler a foto. Tire outra.');
+    } finally {
+      setProcessando(false);
+    }
+  };
   const toast = useToast();
   const qc = useQueryClient();
   const [diesel, setDiesel] = useState(String(a.diesel_l).replace('.', ','));
@@ -112,10 +134,20 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   const [just, setJust] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const m = useMutation({
-    mutationFn: () => {
-      const corpo: Record<string, unknown> = { diesel_l: parseDecimalBR(diesel), justificativa: just || null };
+    mutationFn: async () => {
+      const ex = checarExtrasForm(config.campos_extras, a.tipo, extras);
+      setErrosExtras(ex.erros);
+      if (Object.keys(ex.erros).length) throw new Error(Object.values(ex.erros)[0]);
+      const corpo: Record<string, unknown> = { diesel_l: parseDecimalBR(diesel), justificativa: just || null, extras: ex.valores };
       if (a.usa_arla) corpo.arla_l = parseDecimalBR(arla);
       if (a.usa_roleta) Object.assign(corpo, camposLeitura(leitura));
+      // a foto vai primeiro: se ela falhar, nada dos dados muda
+      if (foto) {
+        const fd = new FormData();
+        if (just) fd.append('justificativa', just);
+        fd.append('foto', foto, 'odometro.jpg');
+        await api(`/api/abastecimentos/${a.id}/foto`, { method: 'PUT', body: fd });
+      }
       return api(`/api/abastecimentos/${a.id}`, { method: 'PATCH', json: corpo });
     },
     onSuccess: () => {
@@ -136,13 +168,29 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
         </Campo>
       )}
       {a.usa_roleta && <CampoRoleta id="c-roleta" l={leitura} set={setLeitura} anterior={a.roleta_anterior} />}
+      <div>
+        <span className="campo-label">Foto do odômetro</span>
+        <input type="file" accept="image/*" capture="environment" className="sr-only" id="c-foto" onChange={(e) => { void aoFoto(e.target.files?.[0]); e.target.value = ''; }} data-testid="corrigir-foto" />
+        <div className="flex gap-3 items-center">
+          {fotoUrl ? (
+            <img src={fotoUrl} alt="Nova foto do odômetro" className="w-28 h-20 object-cover rounded-[var(--r-sm)] border-2 border-[var(--accent)]" data-testid="previa-nova-foto" />
+          ) : a.tem_foto ? (
+            <img src={`/api/fotos/${a.id}?thumb=1`} alt="Foto atual do odômetro" className="w-28 h-20 object-cover rounded-[var(--r-sm)] border border-line" />
+          ) : (
+            <div className="w-28 h-20 rounded-[var(--r-sm)] border border-dashed border-line grid place-items-center text-xs text-muted">sem foto</div>
+          )}
+          <label htmlFor="c-foto" className="btn btn-soft flex-1" data-testid="btn-trocar-foto"><IcCamera /> {processando ? 'Processando…' : fotoUrl ? 'Tirar outra' : 'Trocar foto'}</label>
+        </div>
+        {fotoUrl && <p className="campo-dica">A foto nova substitui a atual ao salvar.</p>}
+      </div>
+      <CamposExtras campos={config.campos_extras} tipoVeiculo={a.tipo} valores={extras} set={setExtras} erros={errosExtras} prefixo="c-extra" />
       <Campo rotulo={admin ? 'Justificativa (obrigatória)' : 'Justificativa (opcional)'} htmlFor="c-just">
         <input id="c-just" className="input" value={just} onChange={(e) => setJust(e.target.value)} required={admin} minLength={admin ? 3 : 0} data-testid="corrigir-justificativa" />
       </Campo>
       {erro && <p className="campo-erro">{erro}</p>}
       <div className="flex gap-2">
         <button type="button" className="btn btn-ghost" onClick={aoFim}>Cancelar</button>
-        <button className="btn btn-primary flex-1" disabled={m.isPending} data-testid="salvar-correcao">Salvar correção</button>
+        <button className="btn btn-primary flex-1" disabled={m.isPending || processando} data-testid="salvar-correcao">Salvar correção</button>
       </div>
     </form>
   );
