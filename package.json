@@ -1,0 +1,21 @@
+{
+  "name": "cbh-abastecimento",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CBH Abastecimento — controle noturno de abastecimento da frota (rede local)",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev:api": "npm run dev -w @cbh/api",
+    "dev:web": "npm run dev -w @cbh/web",
+    "build": "npm run build -w @cbh/web && npm run build -w @cbh/api",
+    "test": "npm run test -w @cbh/shared && npm run test -w @cbh/api",
+    "test:e2e": "playwright test",
+    "typecheck": "npm run typecheck -w @cbh/shared && npm run typecheck -w @cbh/api && npm run typecheck -w @cbh/web",
+    "seed:demo": "npm run seed:demo -w @cbh/api"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "typescript": "~5.7.3"
+  },
+  "engines": { "node": ">=22" }
+}

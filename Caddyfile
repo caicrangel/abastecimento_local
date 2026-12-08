@@ -1,0 +1,11 @@
+# Perfil "https" do docker compose. Ative com: docker compose --profile https up -d
+# Acesse por https://HTTPS_IP:8443 ou https://HTTPS_HOST:8443 depois de instalar o certificado raiz (ver README).
+{
+	auto_https disable_redirects
+}
+
+{$HTTPS_HOST}:443, {$HTTPS_IP}:443 {
+	tls internal
+	encode gzip
+	reverse_proxy app:3000
+}

@@ -1,0 +1,232 @@
+import { useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { FLAG_LABEL, formatDataBR, formatHoraBR, formatInteiro, formatLitros, formatPct, type Flag } from '@cbh/shared';
+import { api } from '../lib/api';
+import { useApp } from '../lib/contexto';
+import type { ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
+import { AcoesVeiculo } from '../components/AcoesVeiculo';
+import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
+import { IcAlerta, IcCheck } from '../components/Icones';
+import { Progresso } from '../components/Progresso';
+import { LegendaQuadro, Quadro } from '../components/Quadro';
+
+interface Ind {
+  diesel_l: number;
+  arla_l: number;
+  arla_pct: number | null;
+  passageiros: number;
+  diesel_medio: number | null;
+  passageiros_por_veiculo: number | null;
+}
+interface Dash {
+  movimento: ResumoMovimento | null;
+  progresso: { total: number; abastecidos: number; nao_abastecidos: number; pendentes: number; pct: number; ritmo_hora: number; previsao_termino: string | null; fora_da_lista: number } | null;
+  indicadores: Ind | null;
+  comparacao: (Ind & { movimentos: number }) | null;
+  alertas: { nivel: 'critico' | 'atencao'; tipo: string; titulo: string; detalhe?: string; veiculos?: string[] }[];
+  por_hora: { hora: number; rotulo: string; quantidade: number }[];
+  por_abastecedor: { nome: string; lancamentos: number; diesel_l: number; arla_l: number }[];
+  ultimos: { id: string; numero_ordem: string; abastecedor: string; registrado_em: string; diesel_l: number; arla_l: number | null; tem_foto: boolean; flags: string[] }[];
+  quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;
+}
+
+/** T20 — Painel do admin (dashboard do movimento). */
+export function PainelAdmin() {
+  const { config } = useApp();
+  const [params, setParams] = useSearchParams();
+  const movSel = params.get('movimento') ?? '';
+  const movs = useQuery({ queryKey: ['dash-movs'], queryFn: () => api<{ id: string; data_referencia: string; status: string }[]>('/api/dashboard/movimentos') });
+  const q = useQuery({
+    queryKey: ['dashboard', movSel],
+    queryFn: () => api<Dash>(`/api/dashboard${movSel ? `?movimento=${movSel}` : ''}`),
+    refetchInterval: config.intervalo_atualizacao_s * 1000,
+  });
+  const [ativo, setAtivo] = useState<ItemQuadro | null>(null);
+  const [detalhe, setDetalhe] = useState<string | null>(null);
+  const d = q.data;
+
+  if (q.isLoading || !d) return <div className="grid gap-4"><div className="skeleton h-10 w-60" /><div className="skeleton h-72" /></div>;
+  const mov = d.movimento;
+  const aberto = mov?.status === 'ABERTO';
+  const ativoAtual = ativo ? d.quadro?.itens.find((i) => i.veiculo_id === ativo.veiculo_id) ?? ativo : null;
+
+  const blocos: Record<string, ReactNode> = {
+    quadro: d.quadro && mov && (
+      <Bloco titulo="Quadro da frota" key="quadro" classe="tab:col-span-2 wide:col-span-2 wide:row-span-2">
+        <Quadro itens={d.quadro.itens.filter((i) => i.na_lista || config.aparencia.mostrar_maquinas_no_quadro)} compacto aoTocar={setAtivo} />
+        <div className="mt-3"><LegendaQuadro /></div>
+      </Bloco>
+    ),
+    progresso: d.progresso && (
+      <Bloco titulo="Progresso" key="progresso">
+        <Progresso r={d.progresso} compacto />
+        <dl className="grid grid-cols-3 gap-2 mt-4 text-center">
+          <Num rotulo="concluído" valor={formatPct(d.progresso.pct, 0)} />
+          <Num rotulo="pendentes" valor={String(d.progresso.pendentes)} />
+          <Num rotulo="ritmo/hora" valor={String(d.progresso.ritmo_hora)} />
+        </dl>
+        {aberto && (
+          <p className="text-sm text-muted mt-3">
+            {d.progresso.pendentes === 0 ? (
+              <span className="text-ok font-bold inline-flex items-center gap-1"><IcCheck tamanho={18} /> Frota toda conferida</span>
+            ) : d.progresso.previsao_termino ? (
+              <>Previsão de término no ritmo atual: <b className="text-fg">{formatHoraBR(d.progresso.previsao_termino)}</b></>
+            ) : (
+              'Sem lançamentos na última hora para prever o término.'
+            )}
+          </p>
+        )}
+      </Bloco>
+    ),
+    indicadores: d.indicadores && (
+      <Bloco titulo="Indicadores" key="indicadores" extra={d.comparacao ? <span className="text-xs text-muted">vs. média de {d.comparacao.movimentos} mov.</span> : null}>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+          <Ind rotulo="Diesel total" v={`${formatLitros(d.indicadores.diesel_l)} L`} atual={d.indicadores.diesel_l} media={d.comparacao?.diesel_l} />
+          <Ind rotulo="ARLA total" v={`${formatLitros(d.indicadores.arla_l)} L`} atual={d.indicadores.arla_l} media={d.comparacao?.arla_l} />
+          <Ind rotulo="ARLA % do diesel" v={formatPct(d.indicadores.arla_pct)} atual={d.indicadores.arla_pct} media={d.comparacao?.arla_pct} />
+          <Ind rotulo="Passageiros (Δ roleta)" v={formatInteiro(d.indicadores.passageiros)} atual={d.indicadores.passageiros} media={d.comparacao?.passageiros} />
+          <Ind rotulo="Diesel médio / veículo" v={`${formatLitros(d.indicadores.diesel_medio)} L`} atual={d.indicadores.diesel_medio} media={d.comparacao?.diesel_medio} />
+          <Ind rotulo="Passageiros / veículo" v={formatInteiro(d.indicadores.passageiros_por_veiculo)} atual={d.indicadores.passageiros_por_veiculo} media={d.comparacao?.passageiros_por_veiculo} />
+        </dl>
+      </Bloco>
+    ),
+    alertas: (
+      <Bloco titulo={`Alertas${d.alertas.length ? ` (${d.alertas.length})` : ''}`} key="alertas" classe="tab:col-span-2 wide:col-span-1">
+        {!d.alertas.length ? (
+          <p className="text-ok font-semibold flex items-center gap-2"><IcCheck /> Nenhum alerta.</p>
+        ) : (
+          <ul className="flex flex-col gap-2" data-testid="alertas">
+            {d.alertas.map((a, i) => (
+              <li key={i} className={`rounded-[var(--r-sm)] p-2.5 border-l-4 ${a.nivel === 'critico' ? 'border-bad bg-[color-mix(in_srgb,var(--bad)_10%,transparent)]' : 'border-warn bg-[color-mix(in_srgb,var(--warn)_10%,transparent)]'}`}>
+                <p className="font-bold text-sm flex gap-1.5 items-start"><IcAlerta tamanho={18} className={`shrink-0 ${a.nivel === 'critico' ? 'text-bad' : 'text-warn'}`} />{a.titulo}</p>
+                {a.detalhe && <p className="text-sm mt-0.5">{a.detalhe}</p>}
+                {a.veiculos && <p className="text-sm text-muted mt-0.5 num">{a.veiculos.slice(0, 30).join(' · ')}{a.veiculos.length > 30 ? ` … +${a.veiculos.length - 30}` : ''}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Bloco>
+    ),
+    por_hora: d.por_hora.length > 0 && (
+      <Bloco titulo="Lançamentos por hora" key="por_hora">
+        <PorHora dados={d.por_hora} />
+      </Bloco>
+    ),
+    por_abastecedor: (
+      <Bloco titulo="Por abastecedor" key="por_abastecedor">
+        {!d.por_abastecedor.length ? <p className="text-muted">Sem lançamentos.</p> : (
+          <table className="tabela">
+            <thead><tr><th>Abastecedor</th><th className="n">Lanç.</th><th className="n">Diesel (L)</th><th className="n">ARLA (L)</th></tr></thead>
+            <tbody>
+              {d.por_abastecedor.map((p) => (
+                <tr key={p.nome}><td className="font-semibold">{p.nome}</td><td className="n num text-base">{p.lancamentos}</td><td className="n">{formatLitros(p.diesel_l)}</td><td className="n">{formatLitros(p.arla_l)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Bloco>
+    ),
+    ultimos: (
+      <Bloco titulo="Últimos lançamentos" key="ultimos" classe="tab:col-span-2 wide:col-span-1">
+        {!d.ultimos.length ? <p className="text-muted">Nenhum ainda.</p> : (
+          <ul className="flex flex-col divide-y divide-[var(--border)]">
+            {d.ultimos.map((u) => (
+              <li key={u.id}>
+                <button className="w-full flex items-center gap-3 py-2 text-left hover:bg-surface-2 rounded-[var(--r-sm)] px-1" onClick={() => setDetalhe(u.id)}>
+                  {u.tem_foto ? <img src={`/api/fotos/${u.id}?thumb=1`} alt="" loading="lazy" className="w-11 h-11 rounded-[var(--r-sm)] object-cover bg-surface-2" /> : <div className="w-11 h-11 rounded-[var(--r-sm)] bg-surface-2" />}
+                  <span className="num text-xl w-16">{u.numero_ordem}</span>
+                  <span className="flex-1 text-sm min-w-0 truncate">{u.abastecedor} · {formatLitros(u.diesel_l)} L{u.flags.length ? ` · ${u.flags.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ')}` : ''}</span>
+                  <span className="text-sm text-muted">{formatHoraBR(u.registrado_em)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Bloco>
+    ),
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold mr-auto">Painel{mov ? <> · <span className="num text-[1.2em]">{formatDataBR(mov.data_referencia)}</span></> : ''}</h1>
+        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}{mov.atrasado ? ' (atrasado)' : ''}</span>}
+        <select className="input !min-h-11 !w-auto" value={movSel} onChange={(e) => setParams(e.target.value ? { movimento: e.target.value } : {})} aria-label="Movimento">
+          <option value="">Atual / último</option>
+          {movs.data?.map((m) => (
+            <option key={m.id} value={m.id}>{formatDataBR(m.data_referencia, true)} · {m.status === 'ABERTO' ? 'aberto' : 'fechado'}</option>
+          ))}
+        </select>
+      </div>
+      {!mov && (
+        <div className="card card-pad flex flex-wrap items-center gap-3">
+          <p className="font-semibold flex-1">Nenhum movimento ainda. O abastecedor de plantão abre o movimento ao entrar.</p>
+          <Link to="/movimento" className="btn btn-primary">Ir para Movimento</Link>
+        </div>
+      )}
+      {mov && (
+        <p className="text-sm text-muted -mt-2">
+          Aberto por {mov.aberto_por_nome} às {formatHoraBR(mov.aberto_em)}
+          {mov.fechado_em ? ` · fechado por ${mov.fechado_por_nome} às ${formatHoraBR(mov.fechado_em)}` : ''}
+        </p>
+      )}
+      <div className="grid gap-4 tab:grid-cols-2 wide:grid-cols-3 items-start">
+        {config.aparencia.painel_admin_blocos.map((b) => blocos[b]).filter(Boolean)}
+      </div>
+      {ativoAtual && mov && <AcoesVeiculo key={ativoAtual.veiculo_id + ativoAtual.situacao} item={ativoAtual} movimentoId={mov.id} movimentoAberto={aberto} origem="dashboard" aoFechar={() => setAtivo(null)} />}
+      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
+    </div>
+  );
+}
+
+function Bloco({ titulo, children, classe = '', extra }: { titulo: string; children: ReactNode; classe?: string; extra?: ReactNode }) {
+  return (
+    <section className={`card card-pad ${classe}`}>
+      <div className="flex items-baseline justify-between gap-2 mb-3">
+        <h2 className="font-bold uppercase tracking-wide text-sm text-muted">{titulo}</h2>
+        {extra}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Num({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <div className="bg-surface-2 rounded-[var(--r-sm)] py-2">
+      <dd className="num text-2xl">{valor}</dd>
+      <dt className="text-xs text-muted">{rotulo}</dt>
+    </div>
+  );
+}
+
+function Ind({ rotulo, v, atual, media }: { rotulo: string; v: string; atual: number | null; media?: number | null }) {
+  const dif = atual !== null && media ? ((atual - media) / media) * 100 : null;
+  return (
+    <div>
+      <dt className="text-xs text-muted font-semibold">{rotulo}</dt>
+      <dd className="num text-2xl leading-tight">{v}</dd>
+      {dif !== null && Number.isFinite(dif) && (
+        <dd className="text-xs text-muted">
+          {dif >= 0 ? '▲' : '▼'} {formatPct(Math.abs(dif), 0)} vs. média
+        </dd>
+      )}
+    </div>
+  );
+}
+
+function PorHora({ dados }: { dados: { rotulo: string; quantidade: number }[] }) {
+  const max = Math.max(1, ...dados.map((d) => d.quantidade));
+  return (
+    <div className="flex items-end gap-1 h-40" role="img" aria-label="Lançamentos por hora">
+      {dados.map((d) => (
+        <div key={d.rotulo} className="flex-1 flex flex-col items-center justify-end h-full min-w-0" title={`${d.rotulo}: ${d.quantidade}`}>
+          <span className="text-[0.7rem] font-semibold num mb-0.5">{d.quantidade || ''}</span>
+          <div className="w-full rounded-t-[3px] bg-accent" style={{ height: `${(d.quantidade / max) * 100}%`, minHeight: d.quantidade ? 3 : 0 }} />
+          <span className="text-[0.65rem] text-muted mt-1">{d.rotulo.replace('h', '')}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

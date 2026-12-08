@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dados/*
+!dados/.gitkeep
+.env
+*.log
+test-results/
+playwright-report/
+apps/api/public/
+.vite/

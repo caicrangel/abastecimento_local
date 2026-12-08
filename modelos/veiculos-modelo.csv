@@ -1,0 +1,6 @@
+numero_ordem;placa;tipo;modelo;tanque_diesel_l;tanque_arla_l;usa_roleta;usa_arla;abastecimento_diario_obrigatorio;controla_pendencia;ativo
+30101;ABC1D23;ONIBUS;Caio Apache Vip V · MB O-500U;300;40;S;S;N;S;S
+30245;DEF4G56;ONIBUS;Marcopolo Torino · VW 17.230;300;40;S;S;N;S;S
+40012;GHI7J89;ONIBUS;Caio Millennium BRT · Volvo B340M;600;60;S;S;S;S;S
+80001;JKL0M12;APOIO;Socorro · VW Delivery;150;;N;N;N;S;S
+90010;;MAQUINA;Gerador / lavadora;80;;N;N;N;N;S

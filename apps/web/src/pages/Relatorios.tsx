@@ -1,0 +1,172 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, formatPct, somarDias } from '@cbh/shared';
+import { api } from '../lib/api';
+import { useApp } from '../lib/contexto';
+import { useEstado } from '../lib/dados';
+import { IcDownload, IcImprimir } from '../components/Icones';
+
+interface Coluna { campo: string; titulo: string; tipo: string }
+interface Rel { codigo: string; titulo: string; colunas: Coluna[]; linhas: Record<string, unknown>[]; totais?: Record<string, unknown> }
+
+const RELS: [string, string, string][] = [
+  ['R1', 'Resumo por movimento', 'Abastecidos, não abastecidos, diesel, ARLA e passageiros por dia'],
+  ['R2', 'Lançamentos detalhados', 'Um lançamento por linha, com roleta, Δ, volumes e link da foto'],
+  ['R3', 'Não abastecidos', 'Motivo, observação, ciência e movimentos seguidos'],
+  ['R4', 'Por veículo', 'Totais por nº de ordem no período'],
+  ['R5', 'Por abastecedor', 'Lançamentos, litros e correções'],
+  ['R6', 'Dias sem abastecer (AT)', 'Risco de perder a Autorização de Tráfego'],
+  ['R7', 'Inconsistências', 'Roleta menor, salto, diesel alto, não lida, corrigidos'],
+  ['R8', 'Roleta / SBE', 'Leituras por veículo e dia, com Δ de passageiros'],
+];
+const PERIODOS = [
+  ['mov', 'Movimento atual'],
+  ['7', '7 dias'],
+  ['14', '14 dias'],
+  ['30', '30 dias'],
+  ['custom', 'Personalizado'],
+] as const;
+
+function fmt(v: unknown, tipo: string) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'string' && !['texto', 'data', 'datahora', 'hora', 'link'].includes(tipo)) return v;
+  switch (tipo) {
+    case 'decimal': return formatLitros(Number(v));
+    case 'inteiro': return formatInteiro(Number(v));
+    case 'pct': return formatPct(Number(v) * 100);
+    case 'data': return /^\d{4}-/.test(String(v)) ? formatDataBR(String(v), true) : String(v);
+    case 'datahora': return formatDataHoraBR(String(v));
+    case 'hora': return formatHoraBR(String(v));
+    default: return String(v);
+  }
+}
+
+/** T23 — Relatórios com exportação XLSX e CSV. */
+export function Relatorios() {
+  const estado = useEstado();
+  const { config } = useApp();
+  const [cod, setCod] = useState('R1');
+  const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number][0]>('7');
+  const hoje = estado.data?.data_referencia_atual ?? new Date().toISOString().slice(0, 10);
+  const movAtual = estado.data?.movimento?.data_referencia ?? hoje;
+  const [de, setDe] = useState(somarDias(hoje, -6));
+  const [ate, setAte] = useState(hoje);
+  const [veiculo, setVeiculo] = useState('');
+  const [tipo, setTipo] = useState('');
+  const [usuario, setUsuario] = useState('');
+  const [layout, setLayout] = useState<'padrao' | 'planilha'>('padrao');
+  const usuarios = useQuery({ queryKey: ['usuarios'], queryFn: () => api<{ id: string; nome: string }[]>('/api/usuarios') });
+
+  const intervalo = useMemo(() => {
+    if (periodo === 'mov') return { de: movAtual, ate: movAtual };
+    if (periodo === 'custom') return { de, ate };
+    const n = Number(periodo);
+    return { de: somarDias(hoje, -(n - 1)), ate: hoje };
+  }, [periodo, de, ate, hoje, movAtual]);
+
+  const qs = useMemo(() => {
+    const p = new URLSearchParams({ de: intervalo.de, ate: intervalo.ate });
+    if (veiculo.trim()) p.set('veiculo', veiculo.trim());
+    if (tipo) p.set('tipo', tipo);
+    if (usuario) p.set('usuario', usuario);
+    if (cod === 'R2') p.set('layout', layout);
+    return p.toString();
+  }, [intervalo, veiculo, tipo, usuario, layout, cod]);
+
+  const q = useQuery({ queryKey: ['rel', cod, qs], queryFn: () => api<Rel>(`/api/relatorios/${cod}?${qs}`) });
+  const r = q.data;
+  const usaPeriodo = cod !== 'R6';
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="print-only mb-2">
+        <b>{config.aparencia.nome_app}</b> — {config.aparencia.empresa}
+      </div>
+      <h1 className="text-2xl font-bold no-print">Relatórios</h1>
+      <div className="grid gap-4 desk:grid-cols-[300px_1fr] items-start">
+        <aside className="flex flex-col gap-3 no-print">
+          <div className="card divide-y divide-[var(--border)]" role="tablist" aria-label="Relatório">
+            {RELS.map(([c, t, d]) => (
+              <button key={c} role="tab" aria-selected={cod === c} className={`w-full text-left px-3 py-2.5 ${cod === c ? 'bg-surface-2 shadow-[inset_3px_0_0_var(--accent)]' : 'hover:bg-surface-2'}`} onClick={() => setCod(c)} data-testid={`rel-${c}`}>
+                <span className="font-bold"><span className="num text-muted mr-1.5">{c}</span>{t}</span>
+                <span className="block text-xs text-muted">{d}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+        <div className="flex flex-col gap-3 min-w-0">
+          <div className="card card-pad flex flex-col gap-3 no-print">
+            {usaPeriodo && (
+              <div className="flex flex-wrap gap-2">
+                {PERIODOS.map(([k, t]) => (
+                  <button key={k} className="chip" aria-pressed={periodo === k} onClick={() => setPeriodo(k)}>{t}</button>
+                ))}
+              </div>
+            )}
+            <div className="grid gap-2 grid-cols-2 tab:grid-cols-4">
+              {usaPeriodo && periodo === 'custom' && (
+                <>
+                  <label className="text-sm font-semibold">De<input type="date" className="input mt-1" value={de} onChange={(e) => setDe(e.target.value)} /></label>
+                  <label className="text-sm font-semibold">Até<input type="date" className="input mt-1" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
+                </>
+              )}
+              <label className="text-sm font-semibold">Nº de ordem<input className="input mt-1" inputMode="numeric" placeholder="todos" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} /></label>
+              <label className="text-sm font-semibold">Tipo
+                <select className="input mt-1" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+                  <option value="">Todos</option><option value="ONIBUS">Ônibus</option><option value="APOIO">Apoio</option><option value="MAQUINA">Máquinas</option>
+                </select>
+              </label>
+              {['R2', 'R3', 'R5', 'R7'].includes(cod) && (
+                <label className="text-sm font-semibold">Abastecedor
+                  <select className="input mt-1" value={usuario} onChange={(e) => setUsuario(e.target.value)}>
+                    <option value="">Todos</option>
+                    {usuarios.data?.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+                  </select>
+                </label>
+              )}
+              {cod === 'R2' && (
+                <label className="text-sm font-semibold">Colunas
+                  <select className="input mt-1" value={layout} onChange={(e) => setLayout(e.target.value as 'padrao' | 'planilha')}>
+                    <option value="padrao">Padrão (R2)</option>
+                    <option value="planilha">Layout da planilha atual</option>
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a className="btn btn-primary" href={`/api/relatorios/${cod}?${qs}&formato=xlsx`} download data-testid="exportar-xlsx"><IcDownload /> Exportar XLSX</a>
+              <a className="btn btn-soft" href={`/api/relatorios/${cod}?${qs}&formato=csv`} download data-testid="exportar-csv"><IcDownload /> CSV</a>
+              <button className="btn btn-ghost" onClick={() => window.print()}><IcImprimir /> Imprimir / PDF</button>
+            </div>
+          </div>
+
+          <section className="card overflow-hidden">
+            <h2 className="font-bold px-[var(--pad)] pt-3 pb-2">{r?.titulo ?? '…'} {r && <span className="text-muted font-normal text-sm">· {r.linhas.length} linha(s)</span>}</h2>
+            <div className="overflow-auto max-h-[70dvh] print:max-h-none">
+              {q.isLoading ? <div className="skeleton h-40 m-3" /> : r && (
+                <table className="tabela" data-testid="tabela-relatorio">
+                  <thead><tr>{r.colunas.map((c) => <th key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>{c.titulo}</th>)}</tr></thead>
+                  <tbody>
+                    {r.linhas.map((l, i) => (
+                      <tr key={i}>
+                        {r.colunas.map((c) => (
+                          <td key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>
+                            {c.tipo === 'link' && l[c.campo] ? <a className="underline" href={String(l[c.campo])} target="_blank" rel="noreferrer">foto</a> : c.campo === 'situacao' && String(l[c.campo]).startsWith('NÃO') ? <b className="text-bad">{String(l[c.campo])}</b> : fmt(l[c.campo], c.tipo)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {r.totais && (
+                      <tr className="font-bold">{r.colunas.map((c) => <td key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>{c.campo in r.totais! ? (c.tipo === 'data' ? String(r.totais![c.campo]) : fmt(r.totais![c.campo], c.tipo)) : ''}</td>)}</tr>
+                    )}
+                    {!r.linhas.length && <tr><td colSpan={r.colunas.length} className="text-muted">Sem dados no período.</td></tr>}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

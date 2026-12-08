@@ -1,0 +1,300 @@
+import type { Prisma } from '@prisma/client';
+import { arred1, formatHoraBR, validarVolumes, FLAGS } from '@cbh/shared';
+import { prisma } from '../db';
+import { auditar } from '../lib/auditoria';
+import { obterConfig } from '../lib/config';
+import { AppError, erro, isUniqueViolation } from '../lib/erros';
+import { apagarFoto, salvarFoto } from '../lib/fotos';
+import { isoData, num } from '../lib/util';
+import { exigirMovimentoAberto, fuso, processarLeitura, type DadosLeitura } from './movimentos';
+
+export interface EntradaLancamento extends DadosLeitura {
+  client_uuid: string;
+  veiculo_id: string;
+  diesel_l: number | null;
+  arla_l?: number | null;
+  odometro_km?: number | null;
+  registrado_em_aparelho?: string | null;
+}
+
+export async function serializarAbastecimento(id: string) {
+  const a = await prisma.abastecimentos.findUniqueOrThrow({
+    where: { id },
+    include: {
+      veiculo: true,
+      usuario: { select: { id: true, nome: true } },
+      movimento: { select: { id: true, data_referencia: true, status: true } },
+    },
+  });
+  const mv = await prisma.movimento_veiculos.findUnique({
+    where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
+  });
+  return {
+    id: a.id,
+    client_uuid: a.client_uuid,
+    movimento_id: a.movimento_id,
+    data_referencia: isoData(a.movimento.data_referencia),
+    movimento_status: a.movimento.status,
+    veiculo_id: a.veiculo_id,
+    numero_ordem: a.veiculo.numero_ordem,
+    tipo: a.veiculo.tipo,
+    modelo: a.veiculo.modelo,
+    tanque_diesel_l: num(a.veiculo.tanque_diesel_l),
+    tanque_arla_l: num(a.veiculo.tanque_arla_l),
+    usa_roleta: a.veiculo.usa_roleta,
+    usa_arla: a.veiculo.usa_arla,
+    usuario_id: a.usuario_id,
+    abastecedor: a.usuario.nome,
+    arla_l: num(a.arla_l),
+    diesel_l: num(a.diesel_l),
+    odometro_km: a.odometro_km,
+    tem_foto: a.foto_path !== 'REMOVIDA',
+    foto_bytes: a.foto_bytes,
+    registrado_em: a.registrado_em,
+    registrado_em_aparelho: a.registrado_em_aparelho,
+    flags: [...a.flags, ...(mv?.roleta_flags ?? [])],
+    justificativa: a.justificativa,
+    roleta: num(mv?.roleta),
+    roleta_anterior: num(mv?.roleta_anterior),
+    passageiros: mv?.passageiros ?? null,
+    movimentos_acumulados: mv?.movimentos_acumulados ?? null,
+    roleta_nao_lida_motivo: mv?.roleta_nao_lida_motivo ?? null,
+  };
+}
+
+async function mensagemJaLancado(movimentoId: string, veiculoId: string) {
+  const a = await prisma.abastecimentos.findUnique({
+    where: { movimento_id_veiculo_id: { movimento_id: movimentoId, veiculo_id: veiculoId } },
+    include: { usuario: { select: { nome: true } }, veiculo: { select: { numero_ordem: true } } },
+  });
+  if (!a) return erro(409, 'VEICULO_JA_LANCADO', 'Veículo já lançado por outro aparelho.');
+  return erro(409, 'VEICULO_JA_LANCADO', `Veículo ${a.veiculo.numero_ordem} já lançado por ${a.usuario.nome} às ${formatHoraBR(a.registrado_em, fuso())}`, {
+    abastecedor: a.usuario.nome,
+    registrado_em: a.registrado_em,
+  });
+}
+
+/** RN-05..RN-08, RN-15: grava o lançamento. Idempotente pelo client_uuid. */
+export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { buffer: Buffer } | null) {
+  const existente = await prisma.abastecimentos.findUnique({ where: { client_uuid: e.client_uuid } });
+  if (existente) return { criado: false, dados: await serializarAbastecimento(existente.id) };
+
+  const cfg = await obterConfig();
+  const m = await exigirMovimentoAberto(prisma);
+  const veiculo = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
+  if (!veiculo || !veiculo.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
+  const linha = await prisma.movimento_veiculos.findUnique({
+    where: { movimento_id_veiculo_id: { movimento_id: m.id, veiculo_id: veiculo.id } },
+  });
+  if (linha?.situacao === 'ABASTECIDO') throw await mensagemJaLancado(m.id, veiculo.id);
+
+  const vol = validarVolumes({
+    diesel: e.diesel_l,
+    arla: e.arla_l ?? null,
+    usaArla: veiculo.usa_arla,
+    tanqueDiesel: Number(veiculo.tanque_diesel_l),
+    tanqueArla: num(veiculo.tanque_arla_l),
+    dieselAltoPct: cfg.diesel_alto_pct,
+  });
+  if (Object.keys(vol.erros).length) {
+    throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
+  }
+  if (!foto && cfg.exigir_foto) throw erro(400, 'VALIDACAO', 'A foto do odômetro é obrigatória.', { campos: { foto: 'Tire a foto do odômetro.' } });
+
+  const dataRef = isoData(m.data_referencia)!;
+  // valida a leitura antes de gravar a foto
+  const leituraPrevia = await processarLeitura(prisma, veiculo, dataRef, e, usuarioId, cfg);
+  void leituraPrevia;
+
+  const salvo = foto ? await salvarFoto(foto.buffer, veiculo.numero_ordem) : { rel: 'REMOVIDA', bytes: 0 };
+  try {
+    const id = await prisma.$transaction(async (tx) => {
+      const mv = await tx.movimento_veiculos.findUnique({
+        where: { movimento_id_veiculo_id: { movimento_id: m.id, veiculo_id: veiculo.id } },
+        include: { motivo: true },
+      });
+      if (mv?.situacao === 'ABASTECIDO') throw await mensagemJaLancado(m.id, veiculo.id);
+      const leitura = await processarLeitura(tx, veiculo, dataRef, e, usuarioId, cfg);
+      const a = await tx.abastecimentos.create({
+        data: {
+          client_uuid: e.client_uuid,
+          movimento_id: m.id,
+          veiculo_id: veiculo.id,
+          usuario_id: usuarioId,
+          diesel_l: arred1(e.diesel_l!),
+          arla_l: veiculo.usa_arla && e.arla_l !== null && e.arla_l !== undefined ? arred1(e.arla_l) : null,
+          odometro_km: e.odometro_km ?? null,
+          foto_path: salvo.rel,
+          foto_bytes: salvo.bytes,
+          registrado_em_aparelho: e.registrado_em_aparelho ? new Date(e.registrado_em_aparelho) : null,
+          flags: vol.flags,
+        },
+      });
+      const dadosMv = {
+        ...leitura,
+        situacao: 'ABASTECIDO' as const,
+        motivo_id: null,
+        observacao: null,
+        ciencia_por: null,
+        ciencia_em: null,
+        ciencia_texto: null,
+        lote_id: null,
+        atualizado_por: usuarioId,
+      };
+      if (mv) {
+        // "chegou depois": substitui a marcação NÃO ABASTECIDO e registra na auditoria
+        if (mv.situacao === 'NAO_ABASTECIDO') {
+          await auditar(tx, {
+            entidade: 'movimento_veiculo',
+            entidade_id: mv.id,
+            acao: 'CHEGOU_DEPOIS',
+            antes: { motivo: mv.motivo?.descricao, observacao: mv.observacao, ciencia_por: mv.ciencia_por, ciencia_em: mv.ciencia_em, ciencia_texto: mv.ciencia_texto, lote_id: mv.lote_id },
+            depois: { abastecimento_id: a.id },
+            usuario_id: usuarioId,
+          });
+        }
+        if (mv.roleta !== null && leitura.roleta !== undefined && String(mv.roleta) !== String(leitura.roleta)) {
+          await auditar(tx, {
+            entidade: 'movimento_veiculo',
+            entidade_id: mv.id,
+            acao: 'ROLETA_ALTERADA',
+            antes: { roleta: mv.roleta },
+            depois: { roleta: leitura.roleta },
+            usuario_id: usuarioId,
+          });
+        }
+        await tx.movimento_veiculos.update({ where: { id: mv.id }, data: dadosMv as Prisma.movimento_veiculosUncheckedUpdateInput });
+      } else {
+        // fora da lista diária (máquina/equipamento): entra no movimento já abastecido
+        await tx.movimento_veiculos.create({
+          data: { ...(dadosMv as object), movimento_id: m.id, veiculo_id: veiculo.id, na_lista: false } as Prisma.movimento_veiculosUncheckedCreateInput,
+        });
+      }
+      await auditar(tx, {
+        entidade: 'abastecimento',
+        entidade_id: a.id,
+        acao: 'CRIAR',
+        depois: { numero_ordem: veiculo.numero_ordem, diesel_l: e.diesel_l, arla_l: e.arla_l, roleta: e.roleta ?? null, flags: vol.flags },
+        usuario_id: usuarioId,
+      });
+      return a.id;
+    });
+    return { criado: true, dados: await serializarAbastecimento(id), avisos: vol.avisos };
+  } catch (err) {
+    await apagarFoto(salvo.rel);
+    if (isUniqueViolation(err)) {
+      // reenvio simultâneo com o mesmo client_uuid → devolve o que já foi gravado
+      const dup = await prisma.abastecimentos.findUnique({ where: { client_uuid: e.client_uuid } });
+      if (dup) return { criado: false, dados: await serializarAbastecimento(dup.id) };
+      throw await mensagemJaLancado(m.id, veiculo.id);
+    }
+    if (err instanceof AppError) throw err;
+    throw err;
+  }
+}
+
+export async function corrigir(
+  id: string,
+  usuario: { id: string; perfil: string },
+  e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null; justificativa?: string | null },
+) {
+  const cfg = await obterConfig();
+  return prisma.$transaction(async (tx) => {
+    const a = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+    if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    const admin = usuario.perfil === 'ADMIN';
+    if (!admin) {
+      if (a.usuario_id !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode corrigir os seus lançamentos.');
+      if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
+      const min = (Date.now() - a.registrado_em.getTime()) / 60_000;
+      if (min > cfg.janela_correcao_min) {
+        throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min. Peça a correção ao administrador.`);
+      }
+    } else if (!e.justificativa || e.justificativa.trim().length < 3) {
+      throw erro(400, 'VALIDACAO', 'Informe a justificativa da correção.', { campos: { justificativa: 'Obrigatória' } });
+    }
+    const mv = await tx.movimento_veiculos.findUniqueOrThrow({
+      where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
+    });
+    const diesel = e.diesel_l !== undefined ? e.diesel_l : Number(a.diesel_l);
+    const arla = e.arla_l !== undefined ? e.arla_l : num(a.arla_l);
+    const vol = validarVolumes({
+      diesel,
+      arla,
+      usaArla: a.veiculo.usa_arla,
+      tanqueDiesel: Number(a.veiculo.tanque_diesel_l),
+      tanqueArla: num(a.veiculo.tanque_arla_l),
+      dieselAltoPct: cfg.diesel_alto_pct,
+    });
+    if (Object.keys(vol.erros).length) throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
+
+    const mudouLeitura =
+      a.veiculo.usa_roleta &&
+      ((e.roleta !== undefined && e.roleta !== null && String(e.roleta) !== String(mv.roleta)) ||
+        (e.roleta_nao_lida_motivo !== undefined && e.roleta_nao_lida_motivo !== mv.roleta_nao_lida_motivo && !!e.roleta_nao_lida_motivo));
+    let leitura: Prisma.movimento_veiculosUncheckedUpdateInput | null = null;
+    if (mudouLeitura) {
+      leitura = await processarLeitura(tx, a.veiculo, isoData(a.movimento.data_referencia)!, e, usuario.id, cfg);
+    }
+    const flags = [...new Set([...vol.flags, FLAGS.EDITADO])];
+    const antes = { diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), odometro_km: a.odometro_km, roleta: num(mv.roleta), roleta_nao_lida_motivo: mv.roleta_nao_lida_motivo };
+    await tx.abastecimentos.update({
+      where: { id },
+      data: {
+        diesel_l: arred1(diesel!),
+        arla_l: a.veiculo.usa_arla && arla !== null ? arred1(arla) : null,
+        odometro_km: e.odometro_km !== undefined ? e.odometro_km : a.odometro_km,
+        flags,
+        justificativa: e.justificativa?.trim() || a.justificativa,
+      },
+    });
+    if (leitura) await tx.movimento_veiculos.update({ where: { id: mv.id }, data: { ...leitura, atualizado_por: usuario.id } });
+    const depois = { diesel_l: diesel, arla_l: arla, odometro_km: e.odometro_km ?? a.odometro_km, roleta: e.roleta ?? num(mv.roleta), roleta_nao_lida_motivo: e.roleta_nao_lida_motivo ?? mv.roleta_nao_lida_motivo };
+    await auditar(tx, { entidade: 'abastecimento', entidade_id: id, acao: 'CORRIGIR', antes, depois, justificativa: e.justificativa ?? null, usuario_id: usuario.id });
+    return id;
+  });
+}
+
+export async function excluir(id: string, usuarioId: string, justificativa: string) {
+  const r = await prisma.$transaction(async (tx) => {
+    const a = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+    if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    const mv = await tx.movimento_veiculos.findUniqueOrThrow({
+      where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
+    });
+    await tx.abastecimentos.delete({ where: { id } });
+    if (a.movimento.status === 'ABERTO') {
+      if (mv.na_lista) {
+        await tx.movimento_veiculos.update({ where: { id: mv.id }, data: { situacao: 'PENDENTE', atualizado_por: usuarioId } });
+      } else {
+        await tx.movimento_veiculos.delete({ where: { id: mv.id } });
+      }
+    } else {
+      let motivo = await tx.motivos_nao_abastecimento.findFirst({ where: { sistema: true, descricao: 'Lançamento excluído' } });
+      if (!motivo) motivo = await tx.motivos_nao_abastecimento.create({ data: { descricao: 'Lançamento excluído', sistema: true, ordem: 99 } });
+      await tx.movimento_veiculos.update({
+        where: { id: mv.id },
+        data: {
+          situacao: 'NAO_ABASTECIDO',
+          motivo_id: motivo.id,
+          observacao: justificativa,
+          ciencia_por: usuarioId,
+          ciencia_em: new Date(),
+          ciencia_texto: `Lançamento excluído pelo administrador: ${justificativa}`,
+          atualizado_por: usuarioId,
+        },
+      });
+    }
+    await auditar(tx, {
+      entidade: 'abastecimento',
+      entidade_id: id,
+      acao: 'EXCLUIR',
+      antes: { numero_ordem: a.veiculo.numero_ordem, diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), usuario_id: a.usuario_id, registrado_em: a.registrado_em, foto_path: a.foto_path },
+      justificativa,
+      usuario_id: usuarioId,
+    });
+    return a.foto_path;
+  });
+  // a foto é mantida no disco até a retenção (prova do lançamento excluído)
+  return { ok: true, foto_mantida: r };
+}

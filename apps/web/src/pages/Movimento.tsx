@@ -1,0 +1,213 @@
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDataBR, formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
+import { api, mensagemErro } from '../lib/api';
+import { useApp } from '../lib/contexto';
+import { useEstado } from '../lib/dados';
+import type { EstadoAtual, ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
+import { AcoesVeiculo } from '../components/AcoesVeiculo';
+import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
+import { IcBomba, IcCheck, IcDesfazer } from '../components/Icones';
+import { Sheet } from '../components/Sheet';
+import { useToast } from '../components/Toast';
+import { FecharMovimento, ResumoUltimo } from './PainelAbastecedor';
+
+type Aba = 'PENDENTE' | 'ABASTECIDO' | 'NAO_ABASTECIDO';
+
+/** T21 — Movimento (admin): data, status, abrir/fechar/reabrir e abas por situação. */
+export function Movimento() {
+  const { config } = useApp();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const estado = useEstado();
+  const movs = useQuery({ queryKey: ['movimentos'], queryFn: () => api<ResumoMovimento[]>('/api/movimentos') });
+  const selId = params.get('id') ?? estado.data?.movimento?.id ?? '';
+  const det = useQuery({
+    queryKey: ['movimento', selId],
+    queryFn: () => api<{ movimento: ResumoMovimento; quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } }>(`/api/movimentos/${selId}`),
+    enabled: !!selId,
+    refetchInterval: config.intervalo_atualizacao_s * 1000,
+  });
+  const [aba, setAba] = useState<Aba>('PENDENTE');
+  const [ativo, setAtivo] = useState<{ item: ItemQuadro; nao: boolean } | null>(null);
+  const [detalhe, setDetalhe] = useState<string | null>(null);
+  const [fechar, setFechar] = useState(false);
+  const [reabrir, setReabrir] = useState(false);
+  const [just, setJust] = useState('');
+
+  const abrir = useMutation({
+    mutationFn: () => api('/api/movimentos/abrir', { method: 'POST' }),
+    onSuccess: () => { toast('Movimento aberto', 'sucesso'); qc.invalidateQueries(); setParams({}); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+  const reabrirM = useMutation({
+    mutationFn: () => api(`/api/movimentos/${selId}/reabrir`, { method: 'POST', json: { justificativa: just } }),
+    onSuccess: () => { toast('Movimento reaberto', 'sucesso'); setReabrir(false); setJust(''); qc.invalidateQueries(); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+  const desfazer = useMutation({
+    mutationFn: (v: string) => api(`/api/movimentos/${selId}/veiculos/${v}`, { method: 'PATCH', json: { situacao: 'PENDENTE' } }),
+    onSuccess: () => { toast('Voltou para pendente', 'info'); qc.invalidateQueries(); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+
+  const m = det.data?.movimento;
+  const itens = useMemo(() => det.data?.quadro.itens ?? [], [det.data]);
+  const porAba = (s: Aba) => itens.filter((i) => i.situacao === s && (i.na_lista || s === 'ABASTECIDO'));
+  const aberto = m?.status === 'ABERTO';
+  const r = det.data?.quadro.resumo;
+  const estadoParaFechar: EstadoAtual | null = det.data && m ? { agora: '', data_referencia_atual: m.data_referencia, movimento: m, pode_abrir: false, ultimo: null, quadro: det.data.quadro } : null;
+  const ativoAtual = ativo ? { ...ativo, item: itens.find((i) => i.veiculo_id === ativo.item.veiculo_id) ?? ativo.item } : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold mr-auto">Movimento</h1>
+        <select className="input !min-h-11 !w-auto" value={selId} onChange={(e) => setParams(e.target.value ? { id: e.target.value } : {})} aria-label="Data do movimento">
+          {!selId && <option value="">—</option>}
+          {movs.data?.map((x) => (
+            <option key={x.id} value={x.id}>{formatDataBR(x.data_referencia, true)} · {x.status === 'ABERTO' ? 'aberto' : 'fechado'}</option>
+          ))}
+        </select>
+      </div>
+
+      {estado.data?.pode_abrir && (
+        <div className="card card-pad flex flex-wrap items-center gap-3 border-2 border-accent">
+          <p className="flex-1 font-semibold">Sem movimento aberto para o plantão de {formatDataBR(estado.data.data_referencia_atual)}.</p>
+          <button className="btn btn-primary" disabled={abrir.isPending} onClick={() => abrir.mutate()} data-testid="admin-abrir">Abrir movimento de {formatDataBR(estado.data.data_referencia_atual)}</button>
+        </div>
+      )}
+
+      {!m ? (
+        estado.data ? <ResumoUltimo u={estado.data.ultimo} /> : <div className="skeleton h-40" />
+      ) : (
+        <>
+          <section className="card card-pad grid gap-4 tab:grid-cols-[1fr_auto] items-center">
+            <div>
+              <p className="flex items-center gap-2 flex-wrap">
+                <span className="num text-3xl">{formatDataBR(m.data_referencia, true)}</span>
+                <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}</span>
+                {m.atrasado && <span className="pill pill-bad">atrasado</span>}
+              </p>
+              <p className="text-sm text-muted mt-1">
+                Aberto por <b className="text-fg">{m.aberto_por_nome}</b> às {formatHoraBR(m.aberto_em)}
+                {m.fechado_em && <> · fechado por <b className="text-fg">{m.fechado_por_nome}</b> às {formatHoraBR(m.fechado_em)}</>}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {aberto ? (
+                <>
+                  <span className={`text-sm font-semibold ${r?.pendentes ? 'text-muted' : 'text-ok'}`}>{r?.pendentes ? `Faltam ${r.pendentes} sem conferência` : 'Frota toda conferida'}</span>
+                  <button className="btn btn-primary" onClick={() => setFechar(true)} data-testid="admin-fechar">Fechar movimento</button>
+                </>
+              ) : (
+                <button className="btn btn-ghost" onClick={() => setReabrir(true)} data-testid="admin-reabrir"><IcDesfazer /> Reabrir</button>
+              )}
+            </div>
+          </section>
+
+          <div className="flex gap-2 overflow-x-auto" role="tablist">
+            {(
+              [
+                ['PENDENTE', 'Pendentes'],
+                ['ABASTECIDO', 'Abastecidos'],
+                ['NAO_ABASTECIDO', 'Não abastecidos'],
+              ] as [Aba, string][]
+            ).map(([k, rot]) => (
+              <button key={k} role="tab" aria-selected={aba === k} className="chip shrink-0" aria-pressed={aba === k} onClick={() => setAba(k)} data-testid={`aba-${k}`}>
+                {rot} <span className="num text-base">{porAba(k).length}</span>
+              </button>
+            ))}
+          </div>
+
+          <section className="card overflow-x-auto">
+            {aba === 'PENDENTE' && (
+              <table className="tabela">
+                <thead><tr><th>Nº</th><th>Modelo</th><th className="n">Tanque</th><th>Última roleta</th><th></th></tr></thead>
+                <tbody>
+                  {porAba('PENDENTE').map((i) => (
+                    <tr key={i.veiculo_id}>
+                      <td className="num text-lg">{i.numero_ordem}{i.diario_obrigatorio && <span className="ml-1 inline-block w-2 h-2 rounded-full bg-bad align-middle" />}</td>
+                      <td className="text-sm">{i.modelo}</td>
+                      <td className="n">{formatLitros(i.tanque_diesel_l)} L</td>
+                      <td>{i.ultima_roleta !== null && i.ultima_roleta !== undefined ? formatInteiro(i.ultima_roleta) : '—'}</td>
+                      <td className="text-right whitespace-nowrap">
+                        {aberto && (
+                          <>
+                            <button className="btn btn-ghost btn-sm mr-1" onClick={() => nav(`/lancar?veiculo=${i.veiculo_id}`)}><IcBomba tamanho={18} /> Lançar</button>
+                            <button className="btn btn-soft btn-sm" onClick={() => setAtivo({ item: i, nao: true })}>Não abasteceu</button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!porAba('PENDENTE').length && <tr><td colSpan={5} className="text-ok font-semibold"><IcCheck className="inline" /> Nenhum pendente.</td></tr>}
+                </tbody>
+              </table>
+            )}
+            {aba === 'ABASTECIDO' && (
+              <table className="tabela">
+                <thead><tr><th>Nº</th><th>Hora</th><th className="n">Diesel</th><th className="n">ARLA</th><th className="n">Roleta</th><th className="n">Pass.</th><th>Abastecedor</th><th>Flags</th></tr></thead>
+                <tbody>
+                  {porAba('ABASTECIDO').map((i) => (
+                    <tr key={i.veiculo_id} className="clicavel" onClick={() => i.abastecimento_id && setDetalhe(i.abastecimento_id)}>
+                      <td className="num text-lg">{i.numero_ordem}{!i.na_lista && <span className="text-xs text-muted"> (fora da lista)</span>}</td>
+                      <td>{formatHoraBR(i.hora)}</td>
+                      <td className="n">{formatLitros(i.diesel_l)}</td>
+                      <td className="n">{i.usa_arla ? formatLitros(i.arla_l) : '—'}</td>
+                      <td className="n">{i.roleta !== null && i.roleta !== undefined ? formatInteiro(i.roleta) : i.roleta_nao_lida_motivo ? 'não lida' : '—'}</td>
+                      <td className="n">{i.passageiros !== null && i.passageiros !== undefined ? formatInteiro(i.passageiros) : '—'}</td>
+                      <td>{i.abastecedor}</td>
+                      <td className="text-xs">{i.flags?.length ? <span className="pill pill-warn">{i.flags.length}</span> : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {aba === 'NAO_ABASTECIDO' && (
+              <table className="tabela">
+                <thead><tr><th>Nº</th><th>Motivo</th><th>Ciência</th><th>Hora</th><th className="n">Roleta</th><th></th></tr></thead>
+                <tbody>
+                  {porAba('NAO_ABASTECIDO').map((i) => (
+                    <tr key={i.veiculo_id}>
+                      <td className="num text-lg">{i.numero_ordem}</td>
+                      <td><span className="font-bold text-bad">NÃO ABASTECIDO</span> · {i.motivo}{i.observacao ? <span className="block text-xs text-muted">{i.observacao}</span> : null}</td>
+                      <td>{i.ciencia_por_nome}</td>
+                      <td>{formatHoraBR(i.ciencia_em)}</td>
+                      <td className="n">{i.roleta !== null && i.roleta !== undefined ? formatInteiro(i.roleta) : 'não lida'}</td>
+                      <td className="text-right whitespace-nowrap">
+                        {aberto && (
+                          <>
+                            <button className="btn btn-ghost btn-sm mr-1" onClick={() => nav(`/lancar?veiculo=${i.veiculo_id}`)}>Chegou</button>
+                            <button className="btn btn-soft btn-sm" disabled={desfazer.isPending} onClick={() => desfazer.mutate(i.veiculo_id)}><IcDesfazer tamanho={18} /> Desfazer</button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      )}
+
+      {ativoAtual && m && <AcoesVeiculo key={ativoAtual.item.veiculo_id + ativoAtual.item.situacao} item={ativoAtual.item} movimentoId={m.id} movimentoAberto={aberto} iniciarEmNao={ativoAtual.nao} origem="movimento" aoFechar={() => setAtivo(null)} />}
+      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
+      {fechar && estadoParaFechar && (
+        <FecharMovimento e={estadoParaFechar} aoFechar={() => setFechar(false)} aoAbrirVeiculo={(i) => { setFechar(false); setAtivo({ item: i, nao: false }); }} aoConcluir={() => setFechar(false)} />
+      )}
+      <Sheet aberto={reabrir} aoFechar={() => setReabrir(false)} titulo="Reabrir movimento" id="reabrir">
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); reabrirM.mutate(); }}>
+          <p>Reabrir permite lançar ou marcar veículos depois do fechamento. A justificativa fica na auditoria.</p>
+          <label className="campo-label" htmlFor="just-reabrir">Justificativa</label>
+          <input id="just-reabrir" className="input" value={just} onChange={(e) => setJust(e.target.value)} minLength={3} required />
+          <button className="btn btn-primary" disabled={just.trim().length < 3 || reabrirM.isPending}>Reabrir</button>
+        </form>
+      </Sheet>
+    </div>
+  );
+}

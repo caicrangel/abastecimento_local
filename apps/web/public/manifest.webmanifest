@@ -1,0 +1,13 @@
+{
+  "name": "CBH Abastecimento",
+  "short_name": "Abastecimento",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111418",
+  "theme_color": "#111418",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/icone.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" }
+  ]
+}

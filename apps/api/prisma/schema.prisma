@@ -1,0 +1,194 @@
+// CBH Abastecimento — modelo de dados (seção 10 da especificação)
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Perfil {
+  ADMIN
+  ABASTECEDOR
+}
+
+enum TipoVeiculo {
+  ONIBUS
+  APOIO
+  MAQUINA
+}
+
+enum StatusMovimento {
+  ABERTO
+  FECHADO
+}
+
+enum Situacao {
+  PENDENTE
+  ABASTECIDO
+  NAO_ABASTECIDO
+}
+
+model usuarios {
+  id            String    @id @default(uuid()) @db.Uuid
+  nome          String
+  login         String    @unique
+  senha_hash    String
+  perfil        Perfil
+  ativo         Boolean   @default(true)
+  trocar_senha  Boolean   @default(true)
+  ultimo_acesso DateTime? @db.Timestamptz(6)
+  criado_em     DateTime  @default(now()) @db.Timestamptz(6)
+  atualizado_em DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  sessoes          sessoes[]
+  abastecimentos   abastecimentos[]
+  movimentos_abertos movimentos[] @relation("aberto_por")
+  movimentos_fechados movimentos[] @relation("fechado_por")
+  ciencias         movimento_veiculos[] @relation("ciencia_por")
+}
+
+model sessoes {
+  id         String   @id // hash sha-256 do token
+  usuario_id String   @db.Uuid
+  expira_em  DateTime @db.Timestamptz(6)
+  criado_em  DateTime @default(now()) @db.Timestamptz(6)
+  user_agent String?
+  ip         String?
+  usuario    usuarios @relation(fields: [usuario_id], references: [id], onDelete: Cascade)
+
+  @@index([usuario_id])
+}
+
+model veiculos {
+  id                               String      @id @default(uuid()) @db.Uuid
+  numero_ordem                     String      @unique
+  placa                            String?
+  tipo                             TipoVeiculo
+  modelo                           String?
+  tanque_diesel_l                  Decimal     @db.Decimal(6, 1)
+  tanque_arla_l                    Decimal?    @db.Decimal(5, 1)
+  usa_roleta                       Boolean
+  usa_arla                         Boolean
+  abastecimento_diario_obrigatorio Boolean     @default(false)
+  controla_pendencia               Boolean     @default(true)
+  ativo                            Boolean     @default(true)
+  observacao                       String?
+  criado_em                        DateTime    @default(now()) @db.Timestamptz(6)
+  atualizado_em                    DateTime    @default(now()) @updatedAt @db.Timestamptz(6)
+
+  movimentos     movimento_veiculos[]
+  abastecimentos abastecimentos[]
+}
+
+model movimentos {
+  id                      String          @id @default(uuid()) @db.Uuid
+  data_referencia         DateTime        @unique @db.Date
+  status                  StatusMovimento
+  aberto_em               DateTime        @db.Timestamptz(6)
+  aberto_por              String          @db.Uuid
+  fechado_automaticamente Boolean         @default(false)
+  fechado_em              DateTime?       @db.Timestamptz(6)
+  fechado_por             String?         @db.Uuid
+  observacao              String?
+
+  abridor        usuarios             @relation("aberto_por", fields: [aberto_por], references: [id])
+  fechador       usuarios?            @relation("fechado_por", fields: [fechado_por], references: [id])
+  veiculos       movimento_veiculos[]
+  abastecimentos abastecimentos[]
+  // índice parcial "só um ABERTO" criado via SQL na migration
+}
+
+model movimento_veiculos {
+  id                     String    @id @default(uuid()) @db.Uuid
+  movimento_id           String    @db.Uuid
+  veiculo_id             String    @db.Uuid
+  situacao               Situacao
+  na_lista               Boolean   @default(true) // faz parte da lista diária (conta no progresso)
+  motivo_id              String?   @db.Uuid
+  observacao             String?
+  ciencia_por            String?   @db.Uuid
+  ciencia_em             DateTime? @db.Timestamptz(6)
+  ciencia_texto          String?
+  lote_id                String?   @db.Uuid
+  roleta                 BigInt?
+  roleta_anterior        BigInt?
+  passageiros            Int?
+  movimentos_acumulados  Int?
+  roleta_nao_lida_motivo String?
+  roleta_flags           String[]  @default([])
+  roleta_lida_por        String?   @db.Uuid
+  roleta_lida_em         DateTime? @db.Timestamptz(6)
+  atualizado_em          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  atualizado_por         String?   @db.Uuid
+
+  movimento movimentos                 @relation(fields: [movimento_id], references: [id], onDelete: Cascade)
+  veiculo   veiculos                   @relation(fields: [veiculo_id], references: [id])
+  motivo    motivos_nao_abastecimento? @relation(fields: [motivo_id], references: [id])
+  cientista usuarios?                  @relation("ciencia_por", fields: [ciencia_por], references: [id])
+
+  @@unique([movimento_id, veiculo_id])
+  @@index([movimento_id, situacao])
+  @@index([veiculo_id])
+}
+
+model abastecimentos {
+  id                     String    @id @default(uuid()) @db.Uuid
+  client_uuid            String    @unique @db.Uuid
+  movimento_id           String    @db.Uuid
+  veiculo_id             String    @db.Uuid
+  usuario_id             String    @db.Uuid
+  arla_l                 Decimal?  @db.Decimal(5, 1)
+  diesel_l               Decimal   @db.Decimal(6, 1)
+  odometro_km            Int?
+  foto_path              String
+  foto_bytes             Int?
+  registrado_em          DateTime  @default(now()) @db.Timestamptz(6)
+  registrado_em_aparelho DateTime? @db.Timestamptz(6)
+  flags                  String[]  @default([])
+  justificativa          String?
+  criado_em              DateTime  @default(now()) @db.Timestamptz(6)
+  atualizado_em          DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+
+  movimento movimentos @relation(fields: [movimento_id], references: [id], onDelete: Cascade)
+  veiculo   veiculos   @relation(fields: [veiculo_id], references: [id])
+  usuario   usuarios   @relation(fields: [usuario_id], references: [id])
+
+  @@unique([movimento_id, veiculo_id])
+  @@index([veiculo_id, registrado_em(sort: Desc)])
+  @@index([movimento_id])
+}
+
+model motivos_nao_abastecimento {
+  id        String  @id @default(uuid()) @db.Uuid
+  descricao String  @unique
+  ativo     Boolean @default(true)
+  ordem     Int     @default(0)
+  sistema   Boolean @default(false) // ex.: "Lançamento excluído" (não aparece para escolha)
+
+  marcacoes movimento_veiculos[]
+}
+
+model auditoria {
+  id            BigInt   @id @default(autoincrement())
+  entidade      String
+  entidade_id   String?  @db.Uuid
+  acao          String
+  antes         Json?
+  depois        Json?
+  justificativa String?
+  usuario_id    String?  @db.Uuid
+  em            DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([entidade, entidade_id])
+  @@index([em])
+}
+
+model configuracoes {
+  chave          String   @id
+  valor          Json
+  atualizado_em  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
+  atualizado_por String?  @db.Uuid
+}

@@ -1,0 +1,116 @@
+name: cbh-abastecimento
+
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-abastecimento}
+      POSTGRES_USER: ${DB_USER:-abastecimento}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      TZ: ${TZ:-America/Sao_Paulo}
+      PGTZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logs
+    networks: [interna]
+    # sem "ports": o banco só é visto pelos outros containers
+
+  app:
+    build: .
+    image: cbh-abastecimento:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-America/Sao_Paulo}
+      DATABASE_URL: postgresql://${DB_USER:-abastecimento}:${DB_PASSWORD}@db:5432/${DB_NAME:-abastecimento}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+      ADMIN_NOME: ${ADMIN_NOME:-Administrador}
+      ADMIN_SENHA_INICIAL: ${ADMIN_SENHA_INICIAL:-}
+      FOTOS_DIR: /data/fotos
+      ABERTURA_AUTOMATICA: ${ABERTURA_AUTOMATICA:-false}
+      FECHAMENTO_AUTOMATICO: ${FECHAMENTO_AUTOMATICO:-true}
+      MOVIMENTO_HORA_INICIO: ${MOVIMENTO_HORA_INICIO:-18:00}
+      MOVIMENTO_HORA_FIM: ${MOVIMENTO_HORA_FIM:-06:00}
+      JANELA_CORRECAO_MIN: ${JANELA_CORRECAO_MIN:-10}
+      ROLETA_SALTO_MAX: ${ROLETA_SALTO_MAX:-3000}
+      SESSAO_HORAS: ${SESSAO_HORAS:-14}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      LOG_REQUISICOES: ${LOG_REQUISICOES:-false}
+    volumes:
+      - ./dados/fotos:/data/fotos
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${APP_PORT:-8080}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging: *logs
+    networks: [interna]
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:17
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${DB_NAME:-abastecimento}
+      POSTGRES_USER: ${DB_USER:-abastecimento}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_EXTRA_OPTS: "-Z6 --schema=public --blobs"
+      SCHEDULE: ${BACKUP_AGENDA:-@daily}
+      BACKUP_ON_START: "TRUE"
+      BACKUP_KEEP_DAYS: ${BACKUP_DIAS:-14}
+      BACKUP_KEEP_WEEKS: 8
+      BACKUP_KEEP_MONTHS: 12
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./dados/backups:/backups
+    logging: *logs
+    networks: [interna]
+
+  # HTTPS opcional (perfil "https"): docker compose --profile https up -d
+  # Usa certificado interno do Caddy (tls internal). Instale o certificado raiz nos celulares (ver README).
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      HTTPS_HOST: ${HTTPS_HOST:-abastecimento.local}
+      HTTPS_IP: ${HTTPS_IP:-127.0.0.1}
+    ports:
+      - "${BIND_IP:-0.0.0.0}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logs
+    networks: [interna]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  interna:

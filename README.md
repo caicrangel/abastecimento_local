@@ -1,0 +1,227 @@
+# CBH Abastecimento
+
+Controle do **abastecimento noturno da frota** (diesel, ARLA e leitura da roleta) feito pelo celular, na pista, pelos abastecedores — com quadro verde/vermelho da frota, fechamento do movimento, relatórios e configurações. Roda **só na rede local** da garagem, em um servidor com Docker.
+
+O `docker-compose.yml` sobe três serviços:
+
+| Serviço | O que faz |
+|---|---|
+| `db` | Banco PostgreSQL 17. Não expõe porta: só os outros containers o enxergam. |
+| `app` | O sistema (API + telas). Responde em `http://IP-DO-SERVIDOR:8080`. Aplica as migrations e cria o primeiro administrador sozinho. |
+| `backup` | Dump diário do banco em `./dados/backups` (guarda 14 dias, 8 semanas e 12 meses). |
+
+Opcional: `caddy` (perfil `https`) para acessar por HTTPS com certificado interno.
+
+---
+
+## 1. Instalação
+
+Pré-requisitos: Linux com Docker e o plugin `docker compose` (v2).
+
+```bash
+sudo mkdir -p /opt/cbh-abastecimento
+```
+
+Copie todos os arquivos deste projeto para `/opt/cbh-abastecimento` e entre na pasta:
+
+```bash
+cd /opt/cbh-abastecimento
+```
+
+```bash
+cp .env.example .env
+```
+
+Edite o `.env` e **troque pelo menos**:
+
+- `DB_PASSWORD` — senha do banco (use só letras, números, `-` e `_`).
+- `ADMIN_SENHA_INICIAL` — senha do primeiro administrador (mínimo 6 caracteres; será trocada no 1º acesso).
+- `BIND_IP` — de preferência o IP da LAN do servidor (ex.: `192.168.0.20`).
+
+Crie as pastas de dados e ajuste o dono (sem isso as fotos dão `EACCES` e os backups ficam vazios):
+
+```bash
+mkdir -p dados/fotos dados/backups
+```
+
+```bash
+sudo chown -R 1000:1000 dados/fotos
+```
+
+```bash
+sudo chown -R 999:999 dados/backups
+```
+
+Suba tudo:
+
+```bash
+docker compose up -d --build
+```
+
+```bash
+docker compose ps
+```
+
+`app` e `db` devem aparecer como **healthy** (o app leva até ~40 s na primeira vez). Abra `http://IP-DO-SERVIDOR:8080`, entre com `ADMIN_LOGIN` / `ADMIN_SENHA_INICIAL` e defina a nova senha.
+
+## 2. Portainer e firewall
+
+- O `build` precisa dos arquivos no servidor: faça o primeiro `docker compose up -d --build` pelo terminal. Depois a stack `cbh-abastecimento` aparece no Portainer e pode ser reiniciada por lá.
+- Libere a porta **só para a rede interna**, por exemplo:
+
+```bash
+sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
+```
+
+- **Nunca** faça redirecionamento de porta no roteador. Se o Wi-Fi da garagem estiver em outra VLAN, libere apenas a porta do app para ela.
+
+## 3. Primeiros passos
+
+1. **Configurações** (menu lateral do admin) — tudo que muda a cara e o comportamento do sistema fica aqui:
+   - *Aparência e layout*: nome do app, empresa, tema claro/escuro, cores (destaque, abastecido, não abastecido), tamanho da letra, densidade, cantos, quadro da frota (colunas, tamanho, rótulo, ponto do diário), blocos e ordem do Painel do admin, animações, vibração. As mudanças aparecem na hora como prévia e valem para todos ao salvar.
+   - *Movimento*: horário de início/fim, abertura e fechamento automáticos.
+   - *Lançamento*: foto obrigatória, odômetro, confirmação, fila sem internet, atualização do quadro, atalhos de ARLA, motivos de "roleta não lida".
+   - *Limites e alertas*, *Motivos de não abastecimento* (incluir, renomear, ordenar, desativar), *Tipos de veículo* (padrões no cadastro), *Relatórios* (colunas do R2 no layout da planilha), *Fotos* (retenção e compressão), *Este aparelho* (tema e letra só neste celular) e *Sistema e auditoria*.
+   - Cada seção tem **Restaurar padrão**. Os valores do `.env` servem só como ponto de partida.
+2. **Cadastros → Veículos → Importar CSV**. Baixe o modelo pelo botão ou use `modelos/veiculos-modelo.csv`. Separador `;`, UTF-8, primeira linha = cabeçalho. A importação mostra uma **prévia** (novas, atualizadas, com erro) antes de confirmar; nº de ordem já existente = atualização.
+
+   | Coluna | Obrigatória | Exemplo | Observação |
+   |---|---|---|---|
+   | `numero_ordem` | sim | `30101` | único |
+   | `placa` | não | `ABC1D23` | |
+   | `tipo` | sim | `ONIBUS` | `ONIBUS`, `APOIO` ou `MAQUINA` |
+   | `modelo` | não | `Marcopolo Torino · MB OF-1721` | carroceria · chassi |
+   | `tanque_diesel_l` | sim | `300` | litros |
+   | `tanque_arla_l` | não | `40` | litros |
+   | `usa_roleta` | não | `S` | padrão pelo tipo |
+   | `usa_arla` | não | `S` | padrão pelo tipo |
+   | `abastecimento_diario_obrigatorio` | não | `N` | padrão: `S` para tanque ≥ 600 L |
+   | `controla_pendencia` | não | `S` | entra na lista diária / quadro |
+   | `ativo` | não | `S` | |
+
+   Booleanos aceitam `S/N`, `SIM/NAO`, `1/0`, `true/false`.
+3. **Cadastros → Usuários**: crie os abastecedores. O sistema mostra uma senha provisória; no primeiro acesso a pessoa troca.
+4. **No celular**: abra `http://IP-DO-SERVIDOR:8080` no Chrome → menu ⋮ → **Adicionar à tela inicial**. A câmera funciona em HTTP.
+
+## 4. Treino com dados de demonstração
+
+```bash
+docker compose exec app npm run seed:demo
+```
+
+Cria ~100 ônibus, 1 apoio, 2 máquinas, os abastecedores `marcos`, `joana` e `pedro` (senha `123456`) e 14 noites de histórico.
+
+**Antes de entrar em produção, zere tudo** (apaga banco, fotos e backups):
+
+```bash
+docker compose down -v
+```
+
+```bash
+sudo rm -rf dados/fotos/* dados/backups/*
+```
+
+```bash
+docker compose up -d
+```
+
+## 5. Regras de operação (resumo)
+
+- **Movimento** = a noite de abastecimento (padrão 18:00 → 06:00). Antes das 06:00 os lançamentos contam para o dia anterior. O primeiro abastecedor abre o movimento (ou a abertura automática, se ligada).
+- **Desfecho por veículo**: todo veículo da lista termina **ABASTECIDO** ou **NÃO ABASTECIDO** (com motivo e "ciente"). Máquinas não entram na lista, mas podem ser lançadas.
+- **Roleta obrigatória** para quem tem roleta, inclusive ao marcar "não abasteceu". Se não der para ler, marque "não consegui ler" e escolha o motivo. Saltos grandes pedem confirmação.
+- **Seleção múltipla**: no quadro, **segure** um número cinza → toque em outros → "Não abasteceram (N)" → motivo, roleta de cada um e ciência. Um toque rápido abre o resumo do veículo.
+- **Fechamento**: só fecha com zero pendentes; o sistema mostra a lista do que falta. O fechamento automático das 06:00 não fecha com pendentes. O admin pode reabrir com justificativa.
+- **Janela de correção**: o abastecedor corrige o próprio lançamento por 10 min (configurável); depois, só o admin, com justificativa registrada no histórico.
+- **Dois abastecedores no mesmo veículo**: o segundo recebe "Veículo 30123 já lançado por Marcos às 21:14" e nada é duplicado.
+- **Wi-Fi caindo**: o lançamento fica numa fila no próprio celular (cabeçalho mostra "N aguardando envio") e é reenviado sozinho quando a rede volta. Reenviar não duplica.
+
+## 6. Backup e restauração
+
+Tudo o que importa está em `./dados`:
+
+- `dados/backups/` — dumps diários do banco (`.sql.gz`).
+- `dados/fotos/` — fotos das bombas.
+
+Aponte o **Duplicati** (ou outra ferramenta) para `./dados`. **Não** copie a pasta crua do Postgres.
+
+Backup manual agora:
+
+```bash
+docker compose exec backup /backup.sh
+```
+
+Restaurar um dump num banco vazio (troque o arquivo e, se mudou, usuário/banco):
+
+```bash
+docker compose down -v && docker compose up -d db
+```
+
+```bash
+gunzip -c dados/backups/daily/abastecimento-AAAAMMDD.sql.gz | docker compose exec -T db psql -U abastecimento -d abastecimento
+```
+
+```bash
+docker compose up -d
+```
+
+## 7. Atualizar a versão
+
+Substitua os arquivos do projeto **mantendo `.env` e `dados/`** e rode:
+
+```bash
+docker compose up -d --build
+```
+
+As migrations do banco rodam sozinhas na subida.
+
+## 8. HTTPS opcional
+
+Necessário apenas para instalar como app de verdade e abrir sem rede. No `.env`, ajuste `HTTPS_IP` (IP da LAN do servidor), `HTTPS_HOST`, `COOKIE_SECURE=true` e `TRUST_PROXY=true`. Depois:
+
+```bash
+docker compose --profile https up -d
+```
+
+Acesse `https://IP-DO-SERVIDOR:8443`. Para os celulares confiarem, exporte o certificado raiz do Caddy e instale em cada aparelho (Android: Configurações → Segurança → Instalar certificado CA):
+
+```bash
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-raiz.crt
+```
+
+## 9. Problemas comuns
+
+| Sintoma | Causa / solução |
+|---|---|
+| `app` reiniciando sem parar | `ADMIN_SENHA_INICIAL` vazia ou com menos de 6 caracteres (veja `docker compose logs app`). |
+| Erro `EACCES` ao salvar foto | Falta `sudo chown -R 1000:1000 dados/fotos`. |
+| Pasta de backups vazia | Falta `sudo chown -R 999:999 dados/backups`. |
+| Celular não abre o sistema | Rede/firewall. No servidor: `curl http://IP:8080/api/health`. Confira o `ufw` e se o celular está no mesmo Wi-Fi/VLAN. |
+| "Muitas tentativas" no login | 5 senhas erradas em 15 min bloqueiam aquele usuário naquele aparelho por 15 min. Espere ou peça ao admin para resetar a senha. |
+| Hora errada nos lançamentos | Ajuste `TZ` no `.env` e o relógio do servidor (`timedatectl`). |
+
+---
+
+## Desenvolvimento
+
+Monorepo npm workspaces: `packages/shared` (regras e schemas), `apps/api` (Fastify + Prisma), `apps/web` (React + Vite + Tailwind).
+
+```bash
+npm install
+```
+
+Com um PostgreSQL local em `DATABASE_URL`:
+
+```bash
+npm run prisma:migrate -w @cbh/api
+```
+
+```bash
+npm run dev:api
+```
+
+```bash
+npm run dev:web
+```
+
+Testes: `npm test` (unitários + API; usa o banco `abastecimento_test`) e `npm run test:e2e` (Playwright, com o app rodando em `E2E_URL`, padrão `http://localhost:3000`).

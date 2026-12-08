@@ -1,0 +1,334 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { criarUsuario, criarVeiculos, entrar, lancar, limparBanco, novoApp, prisma } from './helpers';
+import { abrirMovimento } from '../src/services/movimentos';
+import { jobFechamento } from '../src/jobs';
+import { dataDB } from '../src/lib/util';
+
+let app: FastifyInstance;
+let admin: string;
+let marcos: string;
+let joana: string;
+let motivoId: string;
+
+beforeAll(async () => {
+  app = await novoApp();
+});
+afterAll(async () => {
+  await app.close();
+  await prisma.$disconnect();
+});
+
+beforeEach(async () => {
+  await limparBanco();
+  await criarUsuario('admin', 'ADMIN', { nome: 'Admin' });
+  await criarUsuario('marcos', 'ABASTECEDOR', { nome: 'Marcos' });
+  await criarUsuario('joana', 'ABASTECEDOR', { nome: 'Joana' });
+  admin = (await entrar(app, 'admin')).cookie;
+  marcos = (await entrar(app, 'marcos')).cookie;
+  joana = (await entrar(app, 'joana')).cookie;
+  motivoId = (await prisma.motivos_nao_abastecimento.findFirstOrThrow({ where: { descricao: 'Manutenção' } })).id;
+});
+
+const get = (url: string, cookie: string) => app.inject({ method: 'GET', url, headers: { cookie } });
+const post = (url: string, cookie: string, payload: object = {}) => app.inject({ method: 'POST', url, headers: { cookie }, payload });
+const patch = (url: string, cookie: string, payload: object) => app.inject({ method: 'PATCH', url, headers: { cookie }, payload });
+
+async function abrir(cookie = marcos) {
+  const r = await post('/api/movimentos/abrir', cookie);
+  expect(r.statusCode).toBe(201);
+  return r.json() as { id: string };
+}
+
+describe('autenticação e permissões', () => {
+  it('login errado, inativo e rate limit', async () => {
+    expect((await entrar(app, 'admin', 'errada')).res.statusCode).toBe(401);
+    await criarUsuario('inativo', 'ABASTECEDOR', { ativo: false });
+    const r = await entrar(app, 'inativo');
+    expect(r.res.statusCode).toBe(403);
+    expect(r.res.json().erro).toBe('USUARIO_INATIVO');
+    for (let i = 0; i < 4; i++) await entrar(app, 'joana', 'x');
+    expect((await entrar(app, 'joana', 'x')).res.statusCode).toBe(401);
+    expect((await entrar(app, 'joana', 'x')).res.json().erro).toBe('MUITAS_TENTATIVAS');
+  });
+
+  it('abastecedor recebe 403 nas rotas de admin', async () => {
+    for (const url of ['/api/usuarios', '/api/dashboard', '/api/configuracoes', '/api/relatorios/R1', '/api/movimentos']) {
+      const r = await get(url, marcos);
+      expect(r.statusCode, url).toBe(403);
+      expect(r.json().erro).toBe('SEM_PERMISSAO');
+    }
+    expect((await post('/api/veiculos', marcos, {})).statusCode).toBe(403);
+    expect((await get('/api/usuarios', admin)).statusCode).toBe(200);
+    expect((await get('/api/usuarios', '')).statusCode).toBe(401);
+  });
+
+  it('senha provisória obriga a troca antes de qualquer outra rota', async () => {
+    await criarUsuario('novo', 'ABASTECEDOR', { trocar: true });
+    const { cookie } = await entrar(app, 'novo');
+    const r = await get('/api/movimentos/atual', cookie);
+    expect(r.statusCode).toBe(403);
+    expect(r.json().erro).toBe('TROCAR_SENHA');
+    expect((await get('/api/auth/me', cookie)).statusCode).toBe(200);
+    expect((await post('/api/auth/trocar-senha', cookie, { senha_atual: 'senha123', nova_senha: 'nova-senha' })).statusCode).toBe(200);
+    expect((await get('/api/movimentos/atual', cookie)).statusCode).toBe(200);
+  });
+
+  it('inativar usuário derruba a sessão na hora', async () => {
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'joana' } });
+    expect((await patch(`/api/usuarios/${u.id}`, admin, { ativo: false })).statusCode).toBe(200);
+    expect((await get('/api/movimentos/atual', joana)).statusCode).toBe(401);
+  });
+
+  it('admin cria abastecedor e reseta senha', async () => {
+    const r = await post('/api/usuarios', admin, { nome: 'Pedro', login: 'Pedro', senha: '123456', perfil: 'ABASTECEDOR' });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().login).toBe('pedro');
+    const s = await post(`/api/usuarios/${r.json().id}/resetar-senha`, admin);
+    expect(s.json().senha_provisoria).toHaveLength(8);
+  });
+});
+
+describe('veículos e importação CSV', () => {
+  it('prévia e confirmação', async () => {
+    const csv = [
+      'numero_ordem;placa;tipo;modelo;tanque_diesel_l;tanque_arla_l;usa_roleta;usa_arla;abastecimento_diario_obrigatorio;controla_pendencia;ativo',
+      '30101;ABC1D23;ONIBUS;Marcopolo Torino · MB OF-1721;300;40;S;S;N;S;S',
+      '30106;;ONIBUS;Marcopolo Viale BRT · Volvo B340M;600;60;S;S;S;S;S',
+      '90010;;MAQUINA;Gerador 180 kVA;200;;N;N;N;N;S',
+      '99999;;CARRO;x;abc;;S;S;S;S;S',
+    ].join('\n');
+    const p = await post('/api/veiculos/importar?confirmar=false', admin, { csv });
+    expect(p.statusCode).toBe(200);
+    expect(p.json().resumo).toMatchObject({ novas: 3, erros: 1 });
+    expect((await post('/api/veiculos/importar?confirmar=true', admin, { csv })).statusCode).toBe(400);
+    const ok = await post('/api/veiculos/importar?confirmar=true', admin, { csv: csv.split('\n').slice(0, 4).join('\n') });
+    expect(ok.json().resumo.novas).toBe(3);
+    const lista = (await get('/api/veiculos', admin)).json();
+    expect(lista.map((v: { numero_ordem: string }) => v.numero_ordem)).toEqual(['30101', '30106', '90010']);
+    const de2 = await post('/api/veiculos/importar?confirmar=false', admin, { csv: csv.split('\n').slice(0, 2).join('\n').replace(';300;', ';310;') });
+    expect(de2.json().resumo.atualizadas).toBe(1);
+  });
+});
+
+describe('movimento e lançamento', () => {
+  it('abre com todos PENDENTE, não abre duas vezes', async () => {
+    await criarVeiculos(5);
+    const m = await abrir();
+    const e = (await get('/api/movimentos/atual', marcos)).json();
+    expect(e.movimento.id).toBe(m.id);
+    expect(e.quadro.resumo).toMatchObject({ total: 5, pendentes: 5, abastecidos: 0 });
+    expect(e.quadro.itens.every((i: { situacao: string }) => i.situacao === 'PENDENTE')).toBe(true);
+    expect((await post('/api/movimentos/abrir', joana)).json().erro).toBe('MOVIMENTO_JA_ABERTO');
+  });
+
+  it('lançamento às 01:30 cai no movimento do dia anterior', async () => {
+    await criarVeiculos(1);
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    const m = await abrirMovimento(u.id, new Date('2026-12-09T01:30:00-03:00'));
+    expect(m.data_referencia.toISOString().slice(0, 10)).toBe('2026-12-08');
+  });
+
+  it('lança, idempotência e conflito entre dois aparelhos', async () => {
+    const [v] = await criarVeiculos(2);
+    await abrir();
+    const chave = randomUUID();
+    const r1 = await lancar(app, marcos, { veiculo_id: v.id, roleta: 1000, arla_l: '10', diesel_l: '150,5' }, chave);
+    expect(r1.statusCode, r1.body).toBe(201);
+    expect(r1.json().diesel_l).toBe(150.5);
+    // reenvio com o mesmo uuid não duplica
+    const r2 = await lancar(app, marcos, { veiculo_id: v.id, roleta: 1000, arla_l: '10', diesel_l: '150,5' }, chave);
+    expect(r2.statusCode).toBe(200);
+    expect(r2.json().id).toBe(r1.json().id);
+    expect(await prisma.abastecimentos.count()).toBe(1);
+    // outro aparelho
+    const r3 = await lancar(app, joana, { veiculo_id: v.id, roleta: 1000, arla_l: '0', diesel_l: '100' });
+    expect(r3.statusCode).toBe(409);
+    expect(r3.json().erro).toBe('VEICULO_JA_LANCADO');
+    expect(r3.json().mensagem).toMatch(/^Veículo 30101 já lançado por Marcos às \d{2}:\d{2}$/);
+    // some da lista de pendentes
+    const pend = (await get('/api/lancamento/pendentes', joana)).json();
+    expect(pend.veiculos.map((x: { numero_ordem: string }) => x.numero_ordem)).toEqual(['30102']);
+  });
+
+  it('valida volumes, roleta e foto', async () => {
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    expect((await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 301 })).json().erro).toBe('VALIDACAO');
+    expect((await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 41, diesel_l: 100 })).json().erro).toBe('VALIDACAO');
+    expect((await lancar(app, marcos, { veiculo_id: v.id, arla_l: 0, diesel_l: 100 })).json().erro).toBe('ROLETA_OBRIGATORIA');
+    const alto = await lancar(app, marcos, { veiculo_id: v.id, roleta_nao_lida_motivo: 'Visor apagado', arla_l: 0, diesel_l: 290 });
+    expect(alto.statusCode).toBe(201);
+    expect(alto.json().flags).toEqual(expect.arrayContaining(['DIESEL_ALTO', 'ROLETA_NAO_LIDA']));
+  });
+
+  it('roleta menor exige confirmação e Δ usa leitura de movimento não abastecido', async () => {
+    const [v] = await criarVeiculos(1);
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    // movimento anterior em que o veículo NÃO foi abastecido mas teve leitura
+    const ant = await prisma.movimentos.create({ data: { data_referencia: dataDB('2026-01-10'), status: 'FECHADO', aberto_em: new Date('2026-01-10T21:00:00Z'), aberto_por: u.id } });
+    await prisma.movimento_veiculos.create({ data: { movimento_id: ant.id, veiculo_id: v.id, situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia_por: u.id, ciencia_em: new Date(), roleta: 5000n } });
+    await abrir();
+    const menor = await lancar(app, marcos, { veiculo_id: v.id, roleta: 4000, arla_l: 0, diesel_l: 100 });
+    expect(menor.statusCode).toBe(422);
+    expect(menor.json().erro).toBe('ROLETA_CONFIRMAR');
+    const ok = await lancar(app, marcos, { veiculo_id: v.id, roleta: 5300, arla_l: 0, diesel_l: 100 });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json()).toMatchObject({ roleta: 5300, roleta_anterior: 5000, passageiros: 300 });
+  });
+});
+
+describe('NÃO ABASTECIDO, lote e fechamento', () => {
+  it('marcação: motivo, ciência e roleta obrigatórios; observação opcional', async () => {
+    const [v] = await criarVeiculos(1, { tanque: 600, diario: true });
+    const m = await abrir();
+    const url = `/api/movimentos/${m.id}/veiculos/${v.id}`;
+    expect((await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, roleta: 10 })).json().erro).toBe('CIENCIA_OBRIGATORIA');
+    expect((await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', ciencia: true, roleta: 10 })).json().erro).toBe('VALIDACAO');
+    expect((await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true })).statusCode).toBe(422);
+    expect((await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true })).json().erro).toBe('ROLETA_OBRIGATORIA');
+    const ok = await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 10 });
+    expect(ok.statusCode, ok.body).toBe(200);
+    const mv = await prisma.movimento_veiculos.findFirstOrThrow({ where: { veiculo_id: v.id } });
+    expect(mv.ciencia_texto).toBe('Estou ciente de que o 30101 não foi abastecido neste movimento');
+    expect((await patch(url, joana, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 10 })).json().erro).toBe('VEICULO_JA_CONFERIDO');
+  });
+
+  it('desfazer: abastecedor só a própria e dentro da janela', async () => {
+    const [v] = await criarVeiculos(1);
+    const m = await abrir();
+    const url = `/api/movimentos/${m.id}/veiculos/${v.id}`;
+    await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 1 });
+    expect((await patch(url, joana, { situacao: 'PENDENTE' })).statusCode).toBe(403);
+    await prisma.movimento_veiculos.updateMany({ data: { ciencia_em: new Date(Date.now() - 11 * 60_000) } });
+    const r = await patch(url, marcos, { situacao: 'PENDENTE' });
+    expect(r.json().erro).toBe('JANELA_CORRECAO_EXPIRADA');
+    expect((await patch(url, admin, { situacao: 'PENDENTE' })).statusCode).toBe(200);
+  });
+
+  it('chegou depois: NÃO ABASTECIDO pode ser lançado e vira ABASTECIDO', async () => {
+    const [v] = await criarVeiculos(1);
+    const m = await abrir();
+    await patch(`/api/movimentos/${m.id}/veiculos/${v.id}`, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 100 });
+    const r = await lancar(app, joana, { veiculo_id: v.id, roleta: 120, arla_l: 5, diesel_l: 100 });
+    expect(r.statusCode, r.body).toBe(201);
+    const mv = await prisma.movimento_veiculos.findFirstOrThrow({ where: { veiculo_id: v.id } });
+    expect(mv.situacao).toBe('ABASTECIDO');
+    expect(Number(mv.roleta)).toBe(120);
+    const aud = await prisma.auditoria.findMany({ where: { acao: { in: ['CHEGOU_DEPOIS', 'ROLETA_ALTERADA'] } } });
+    expect(aud).toHaveLength(2);
+  });
+
+  it('lote: mesmo lote_id, ignora já conferidos, recusa item sem roleta', async () => {
+    const vs = await criarVeiculos(6);
+    const m = await abrir();
+    await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    const url = `/api/movimentos/${m.id}/nao-abastecidos`;
+    const semRoleta = await post(url, marcos, { itens: [{ veiculo_id: vs[1].id, roleta: 5 }, { veiculo_id: vs[2].id }], motivo_id: motivoId, ciencia: true });
+    expect(semRoleta.statusCode).toBe(422);
+    expect(semRoleta.json().faltando).toHaveLength(1);
+    const r = await post(url, marcos, {
+      itens: [vs[0], vs[1], vs[2], vs[3], vs[4]].map((v, i) => ({ veiculo_id: v.id, roleta: 100 + i })),
+      motivo_id: motivoId,
+      ciencia: true,
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().marcados).toHaveLength(4);
+    expect(r.json().ignorados).toEqual([expect.objectContaining({ numero_ordem: '30101', motivo: 'JA_CONFERIDO' })]);
+    const lotes = await prisma.movimento_veiculos.findMany({ where: { lote_id: r.json().lote_id } });
+    expect(lotes).toHaveLength(4);
+  });
+
+  it('fecha só com a frota conferida', async () => {
+    const vs = await criarVeiculos(3);
+    const m = await abrir();
+    await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    const f1 = await post(`/api/movimentos/${m.id}/fechar`, marcos);
+    expect(f1.statusCode).toBe(409);
+    expect(f1.json().erro).toBe('PENDENTES_SEM_CONFERENCIA');
+    expect(f1.json().pendentes.map((p: { numero_ordem: string }) => p.numero_ordem)).toEqual(['30102', '30103']);
+    await post(`/api/movimentos/${m.id}/nao-abastecidos`, joana, { itens: [{ veiculo_id: vs[1].id, roleta: 3 }, { veiculo_id: vs[2].id, roleta: 4 }], motivo_id: motivoId, ciencia: true });
+    const f2 = await post(`/api/movimentos/${m.id}/fechar`, marcos);
+    expect(f2.statusCode, f2.body).toBe(200);
+    expect(f2.json().status).toBe('FECHADO');
+    expect((await lancar(app, marcos, { veiculo_id: vs[1].id, roleta: 5, arla_l: 0, diesel_l: 50 })).json().erro).toBe('SEM_MOVIMENTO_ABERTO');
+    // abrir de novo no mesmo dia: já fechado
+    expect((await post('/api/movimentos/abrir', marcos)).json().erro).toBe('MOVIMENTO_JA_FECHADO');
+    // admin reabre com justificativa
+    expect((await post(`/api/movimentos/${m.id}/reabrir`, marcos, { justificativa: 'teste' })).statusCode).toBe(403);
+    expect((await post(`/api/movimentos/${m.id}/reabrir`, admin, { justificativa: 'Faltou lançar o 30102' })).statusCode).toBe(200);
+  });
+
+  it('movimento atrasado: ANTERIOR_ABERTO e fechamento automático', async () => {
+    const [v] = await criarVeiculos(1);
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    const ontem = await prisma.movimentos.create({ data: { data_referencia: dataDB('2026-01-05'), status: 'ABERTO', aberto_em: new Date('2026-01-05T21:00:00Z'), aberto_por: u.id } });
+    await prisma.movimento_veiculos.create({ data: { movimento_id: ontem.id, veiculo_id: v.id, situacao: 'PENDENTE' } });
+    const r = await post('/api/movimentos/abrir', marcos);
+    expect(r.json().erro).toBe('ANTERIOR_ABERTO');
+    expect(r.json().mensagem).toBe('O movimento de 05/01 não foi fechado: faltam 1. Fale com o administrador');
+    const log = app.log;
+    expect(await jobFechamento(log)).toBe('PENDENTES_SEM_CONFERENCIA');
+    await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    expect(await jobFechamento(log)).toBe('FECHADO');
+    expect((await prisma.movimentos.findUniqueOrThrow({ where: { id: ontem.id } })).fechado_automaticamente).toBe(true);
+  });
+});
+
+describe('admin: correção, exclusão, dashboard e relatórios', () => {
+  it('corrige com justificativa e exclui (volta a pendente)', async () => {
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    const a = (await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 290 })).json();
+    expect((await patch(`/api/abastecimentos/${a.id}`, admin, { diesel_l: 200 })).statusCode).toBe(400);
+    const c = await patch(`/api/abastecimentos/${a.id}`, admin, { diesel_l: '200,5', justificativa: 'digitou errado' });
+    expect(c.statusCode, c.body).toBe(200);
+    expect(c.json().flags).toContain('EDITADO');
+    const det = (await get(`/api/abastecimentos/${a.id}`, admin)).json();
+    expect(det.historico[0]).toMatchObject({ acao: 'CORRIGIR', justificativa: 'digitou errado', antes: { diesel_l: 290 }, depois: { diesel_l: 200.5 } });
+    // abastecedor dentro da janela corrige o próprio
+    expect((await patch(`/api/abastecimentos/${a.id}`, marcos, { diesel_l: 199 })).statusCode).toBe(200);
+    expect((await patch(`/api/abastecimentos/${a.id}`, joana, { diesel_l: 199 })).statusCode).toBe(403);
+    const d = await app.inject({ method: 'DELETE', url: `/api/abastecimentos/${a.id}`, headers: { cookie: admin }, payload: { justificativa: 'lançado no carro errado' } });
+    expect(d.statusCode, d.body).toBe(200);
+    expect((await prisma.movimento_veiculos.findFirstOrThrow({ where: { veiculo_id: v.id } })).situacao).toBe('PENDENTE');
+  });
+
+  it('dashboard e relatórios (json, csv, xlsx)', async () => {
+    const vs = await criarVeiculos(3);
+    const m = await abrir();
+    await lancar(app, marcos, { veiculo_id: vs[0].id, roleta: 1, arla_l: 10, diesel_l: 200 });
+    await patch(`/api/movimentos/${m.id}/veiculos/${vs[1].id}`, joana, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 9 });
+    const d = (await get('/api/dashboard', admin)).json();
+    expect(d.progresso).toMatchObject({ total: 3, abastecidos: 1, nao_abastecidos: 1, pendentes: 1, ritmo_hora: 1 });
+    expect(d.indicadores).toMatchObject({ diesel_l: 200, arla_l: 10, arla_pct: 5 });
+    expect(d.por_abastecedor[0]).toMatchObject({ nome: 'Marcos', lancamentos: 1 });
+    for (const c of ['R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8']) {
+      const r = await get(`/api/relatorios/${c}`, admin);
+      expect(r.statusCode, `${c}: ${r.body}`).toBe(200);
+    }
+    const r3 = (await get('/api/relatorios/R3', admin)).json();
+    expect(r3.linhas[0]).toMatchObject({ numero_ordem: '30102', situacao: 'NÃO ABASTECIDO', motivo: 'Manutenção', ciencia_por: 'Joana' });
+    const csv = await get('/api/relatorios/R2?formato=csv', admin);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.body.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.body).toContain(';200,0;');
+    const x = await get('/api/relatorios/R1?formato=xlsx', admin);
+    expect(x.statusCode).toBe(200);
+    expect(x.rawPayload.subarray(0, 2).toString()).toBe('PK');
+  });
+
+  it('configurações: salva, valida e afeta as regras', async () => {
+    const r = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { janela_correcao_min: 0, aparencia: { cor_destaque: '#00AAFF' } } });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().config.aparencia.nome_app).toBe('CBH Abastecimento');
+    expect(r.json().config.aparencia.cor_destaque).toBe('#00AAFF');
+    const bad = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { aparencia: { cor_destaque: 'azul' } } });
+    expect(bad.statusCode).toBe(400);
+    const pub = (await get('/api/configuracoes/publico', marcos)).json();
+    expect(pub.janela_correcao_min).toBe(0);
+    expect(pub.motivos.length).toBeGreaterThan(3);
+    expect((await app.inject({ method: 'GET', url: '/api/configuracoes/aparencia' })).json().cor_destaque).toBe('#00AAFF');
+  });
+});
