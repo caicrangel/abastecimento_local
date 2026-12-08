@@ -82,24 +82,41 @@ export function ImpressaoRelatorio({ r, nome, descricao, periodo, filtros, fmt }
           @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 7.5pt system-ui, sans-serif; color: #6b7280; }
         }
       `}</style>
+      {/* 1ª página: cabeçalho e resumo, acima da tabela (separados dos rótulos das colunas) */}
+      <header className="fi-cab">
+        <img src="/icone.svg" alt="" className="fi-logo" />
+        <div className="fi-cab-texto">
+          <div className="fi-empresa">{empresa}</div>
+          <div className="fi-titulo"><span className="fi-codigo">{r.codigo}</span>{nome}</div>
+          <div className="fi-desc">{descricao}</div>
+        </div>
+        <div className="fi-cab-dir">
+          <div><b>Período</b> {periodo}</div>
+          <div><b>Emitido</b> {gerado}{usuario ? ` · ${usuario.nome}` : ''}</div>
+        </div>
+      </header>
+
+      <section className="fi-resumo" data-testid="fi-resumo">
+        <h2 className="fi-secao">Resumo</h2>
+        {filtros.length > 0 && (
+          <div className="fi-filtros">
+            {filtros.map(([k, v]) => <span key={k} className="fi-filtro"><b>{k}:</b> {v}</span>)}
+          </div>
+        )}
+        <div className="fi-destaques">
+          {destaques.slice(0, 7).map(([k, v]) => (
+            <div key={k} className="fi-destaque">
+              <div className="fi-destaque-v">{v}</div>
+              <div className="fi-destaque-k">{k}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <h2 className="fi-secao">Detalhamento</h2>
+      {/* a linha de rótulos se repete no topo de cada página */}
       <table className="fi-tabela">
         <thead>
-          <tr>
-            <td colSpan={n} className="fi-cab-celula">
-              <header className="fi-cab">
-                <img src="/icone.svg" alt="" className="fi-logo" />
-                <div className="fi-cab-texto">
-                  <div className="fi-empresa">{empresa}</div>
-                  <div className="fi-titulo"><span className="fi-codigo">{r.codigo}</span>{nome}</div>
-                  <div className="fi-desc">{descricao}</div>
-                </div>
-                <div className="fi-cab-dir">
-                  <div><b>Período</b> {periodo}</div>
-                  <div><b>Emitido</b> {gerado}{usuario ? ` · ${usuario.nome}` : ''}</div>
-                </div>
-              </header>
-            </td>
-          </tr>
           <tr>
             {r.colunas.map((c) => (
               <th key={c.campo} className={NUMERICO.includes(c.tipo) ? 'fi-n' : ''}>{c.titulo}</th>
@@ -107,23 +124,6 @@ export function ImpressaoRelatorio({ r, nome, descricao, periodo, filtros, fmt }
           </tr>
         </thead>
         <tbody>
-          <tr className="fi-sem-borda">
-            <td colSpan={n}>
-              {filtros.length > 0 && (
-                <div className="fi-filtros">
-                  {filtros.map(([k, v]) => <span key={k} className="fi-filtro"><b>{k}:</b> {v}</span>)}
-                </div>
-              )}
-              <div className="fi-destaques">
-                {destaques.slice(0, 7).map(([k, v]) => (
-                  <div key={k} className="fi-destaque">
-                    <div className="fi-destaque-v">{v}</div>
-                    <div className="fi-destaque-k">{k}</div>
-                  </div>
-                ))}
-              </div>
-            </td>
-          </tr>
           {r.linhas.map((l, i) => (
             <tr key={i}>
               {r.colunas.map((c) => (

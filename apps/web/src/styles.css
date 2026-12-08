@@ -275,8 +275,9 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
   .fi-tabela thead { display: table-header-group; }
   .fi-tabela tfoot { display: table-row-group; }
   .fi-tabela tr { break-inside: avoid; page-break-inside: avoid; }
-  .fi-cab-celula { padding: 0 0 3mm !important; border: none !important; background: none !important; }
-  .fi-cab { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; border-bottom: 2.5pt solid var(--accent, #f5b301); }
+  .fi-resumo { margin: 4mm 0 5mm; break-inside: avoid; }
+  .fi-secao { margin: 0 0 2mm; font-size: 8pt; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; color: #374151; }
+  .fi-cab { display: flex; align-items: center; gap: 4mm; padding-bottom: 3mm; break-after: avoid; border-bottom: 2.5pt solid var(--accent, #f5b301); }
   .fi-logo { width: 11mm; height: 11mm; }
   .fi-cab-texto { flex: 1; min-width: 0; }
   .fi-empresa { font-size: 8pt; text-transform: uppercase; letter-spacing: .08em; color: #6b7280; font-weight: 600; }
@@ -290,12 +291,11 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
     text-transform: uppercase; letter-spacing: .03em; padding: 1.6mm 1.8mm; border-top: .75pt solid #d1d5db; border-bottom: 1pt solid #9ca3af;
   }
   .fi-tabela td { padding: 1.3mm 1.8mm; border-bottom: .5pt solid #e5e7eb; vertical-align: top; }
-  .fi-tabela tbody tr:nth-child(odd):not(.fi-sem-borda) td { background: #fafafa; }
+  .fi-tabela tbody tr:nth-child(even) td { background: #fafafa; }
   .fi-tabela .fi-n { text-align: right; white-space: nowrap; }
   .fi-perigo { color: #b91c1c; font-weight: 700; }
   .fi-alerta { color: #b45309; font-weight: 700; }
   .fi-nw { white-space: nowrap; }
-  .fi-sem-borda td { border: none !important; background: none !important; padding: 0 0 3mm !important; }
   .fi-filtros { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-bottom: 2.5mm; font-size: 8pt; }
   .fi-filtro { padding: .6mm 2mm; border: .5pt solid #d1d5db; border-radius: 4mm; color: #374151; }
   .fi-filtro b { color: #6b7280; font-weight: 600; }
