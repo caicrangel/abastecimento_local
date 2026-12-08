@@ -10,10 +10,10 @@ import { preferencias, type TemaAparelho } from '../lib/tema';
 import { IcAjustes, IcBomba, IcCalendario, IcEnvio, IcGrafico, IcLista, IcOnibus, IcPainel, IcSair, IcUsuario } from './Icones';
 import { Sheet } from './Sheet';
 
+// O abastecedor trabalha todo no Painel (quadro → lançar / não abasteceu); Resumo é só informativo.
 const NAV_ABASTECEDOR = [
   { to: '/', rotulo: 'Painel', Ic: IcPainel, end: true },
-  { to: '/lancar', rotulo: 'Lançar', Ic: IcBomba },
-  { to: '/meus', rotulo: 'Meus lançamentos', curto: 'Meus', Ic: IcLista },
+  { to: '/resumo', rotulo: 'Resumo da noite', curto: 'Resumo', Ic: IcGrafico },
 ];
 const NAV_ADMIN = [
   { to: '/', rotulo: 'Painel', Ic: IcPainel, end: true },
@@ -74,7 +74,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {/* cabeçalho */}
       <header className="topo sticky top-0 z-30 border-b border-line bg-[color-mix(in_srgb,var(--bg)_92%,transparent)] backdrop-blur pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto max-w-[1180px] flex items-center gap-2 px-[var(--pad)] h-14">
+        <div className="mx-auto max-w-[1440px] flex items-center gap-2 px-[var(--pad)] h-14">
           <Link to="/" className="desk:hidden flex items-center gap-2 min-w-0">
             <img src="/icone.svg" alt="" className="w-8 h-8 shrink-0" />
             <b className="font-display text-lg tracking-wide truncate">{config.aparencia.nome_app}</b>
@@ -100,7 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1180px] px-[var(--pad)] pt-4 pb-[calc(var(--nav-h)+6rem+env(safe-area-inset-bottom))] desk:pb-24">{children}</main>
+      <main className="mx-auto max-w-[1440px] px-[var(--pad)] pt-4 pb-[calc(var(--nav-h)+6rem+env(safe-area-inset-bottom))] desk:pb-24">{children}</main>
 
       {/* navegação inferior (celular/tablet) */}
       <nav className="nav-inferior desk:hidden" aria-label="Navegação">

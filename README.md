@@ -83,7 +83,7 @@ sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
    - *Lançamento*: foto obrigatória, odômetro, confirmação, fila sem internet, atualização do quadro, atalhos de ARLA, motivos de "roleta não lida".
    - *Limites e alertas*, *Motivos de não abastecimento* (incluir, renomear, ordenar, desativar), *Tipos de veículo* (padrões no cadastro), *Relatórios* (colunas do R2 no layout da planilha), *Fotos* (retenção e compressão), *Este aparelho* (tema e letra só neste celular) e *Sistema e auditoria*.
    - Cada seção tem **Restaurar padrão**. Os valores do `.env` servem só como ponto de partida.
-2. **Cadastros → Veículos → Importar CSV**. Baixe o modelo pelo botão ou use `modelos/veiculos-modelo.csv`. Separador `;`, UTF-8, primeira linha = cabeçalho. A importação mostra uma **prévia** (novas, atualizadas, com erro) antes de confirmar; nº de ordem já existente = atualização.
+2. **Cadastros → Veículos → Importar planilha**. Clique em **Planilha modelo** para baixar o Excel (colunas certas, listas de opções e uma aba de instruções), preencha uma linha por veículo e envie o arquivo: **os veículos são cadastrados na hora**. Nº de ordem que já existe é atualizado; linhas com erro ficam de fora e aparecem na tela com o motivo, para corrigir e reenviar. O botão **Exportar** (ou **Frota atual**) baixa a frota no mesmo formato, para editar em massa e reenviar. Também aceita CSV com `;` (modelo em `modelos/veiculos-modelo.csv`).
 
    | Coluna | Obrigatória | Exemplo | Observação |
    |---|---|---|---|
@@ -99,9 +99,10 @@ sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
    | `controla_pendencia` | não | `S` | entra na lista diária / quadro |
    | `ativo` | não | `S` | |
 
-   Booleanos aceitam `S/N`, `SIM/NAO`, `1/0`, `true/false`.
+   Na planilha os títulos são amigáveis (Nº de ordem, Tipo, Tanque diesel (L), Tem roleta…); os nomes técnicos acima também são aceitos. Tipo aceita `Ônibus`, `Apoio`, `Máquina`. Booleanos aceitam `S/N`, `SIM/NAO`, `1/0`, `true/false`.
 3. **Cadastros → Usuários**: crie os abastecedores. O sistema mostra uma senha provisória; no primeiro acesso a pessoa troca.
-4. **No celular**: abra `http://IP-DO-SERVIDOR:8080` no Chrome → menu ⋮ → **Adicionar à tela inicial**. A câmera funciona em HTTP.
+4. **Para o abastecedor** o app tem duas abas: **Painel** (todo o trabalho: quadro → lançar, não abasteceu, seleção de vários, fechar; o botão *Máquina / fora da lista* lança o que não está no quadro) e **Resumo** (só informativo: progresso da equipe, minha noite, prioridades entre os que faltam, lançamentos por hora, equipe, últimas noites e meus lançamentos com correção dentro da janela).
+5. **No celular**: abra `http://IP-DO-SERVIDOR:8080` no Chrome → menu ⋮ → **Adicionar à tela inicial**. A câmera funciona em HTTP.
 
 ## 4. Treino com dados de demonstração
 

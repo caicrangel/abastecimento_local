@@ -30,7 +30,7 @@ export function Lancar() {
   const qc = useQueryClient();
   const toast = useToast();
   const filaItens = useFila();
-  const [maquinas, setMaquinas] = useState(false);
+  const [maquinas, setMaquinas] = useState(() => params.get('maquinas') === '1');
   const veiculoParam = params.get('veiculo');
   const origem = params.get('de');
 

@@ -7,7 +7,7 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
-import { IcAlerta, IcCheck, IcSelecao } from '../components/Icones';
+import { IcAlerta, IcBomba, IcCheck, IcSelecao } from '../components/Icones';
 import { LoteSheet } from '../components/LoteSheet';
 import { Progresso } from '../components/Progresso';
 import { LegendaQuadro, Quadro } from '../components/Quadro';
@@ -204,9 +204,14 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
         />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <LegendaQuadro />
-          {aberto && r.pendentes > 0 && !selecionando && (
-            <button className="btn btn-ghost btn-sm" onClick={() => setSelecionando(true)} data-testid="btn-selecionar-varios"><IcSelecao /> Selecionar vários</button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {aberto && !selecionando && (
+              <button className="btn btn-ghost btn-sm" onClick={() => nav('/lancar?maquinas=1')} data-testid="btn-lancar-maquina" title="Máquinas e veículos fora da lista não aparecem no quadro"><IcBomba tamanho={18} /> Máquina / fora da lista</button>
+            )}
+            {aberto && r.pendentes > 0 && !selecionando && (
+              <button className="btn btn-ghost btn-sm" onClick={() => setSelecionando(true)} data-testid="btn-selecionar-varios"><IcSelecao /> Selecionar vários</button>
+            )}
+          </div>
         </div>
       </section>
 

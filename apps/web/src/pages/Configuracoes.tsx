@@ -307,7 +307,7 @@ function SecAparencia({ c, set }: { c: Config; set: Setter }) {
         <Liga rotulo="Ponto vermelho no diário obrigatório" valor={a.quadro_mostrar_ponto_diario} aoMudar={(v) => s('quadro_mostrar_ponto_diario', v)} />
         <Liga rotulo="Mostrar máquinas no quadro" dica="Máquinas não contam no progresso; aparecem em cinza" valor={a.mostrar_maquinas_no_quadro} aoMudar={(v) => s('mostrar_maquinas_no_quadro', v)} />
       </Grupo>
-      <Grupo titulo="Painel do administrador" dica="Escolha e ordene os blocos que aparecem no Painel">
+      <Grupo titulo="Painel do administrador" dica="Escolha e ordene os blocos. No computador: progresso e indicadores ficam no topo; quadro, gráfico por hora e últimos na coluna principal; alertas e por abastecedor na lateral. A ordem vale dentro de cada área.">
         <div className="flex flex-col gap-2" data-testid="blocos-painel">
           {blocos.map((b, i) => (
             <div key={b} className="flex items-center gap-1 border border-line rounded-[var(--r-sm)] pl-3 pr-1 py-1">

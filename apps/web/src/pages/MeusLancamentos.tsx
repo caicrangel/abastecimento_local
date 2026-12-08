@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
@@ -16,7 +17,7 @@ interface Resp {
 }
 
 /** T11 — Meus lançamentos no movimento. */
-export function MeusLancamentos() {
+export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
   const { config } = useApp();
   const estado = useEstado();
   const qc = useQueryClient();
@@ -52,8 +53,8 @@ export function MeusLancamentos() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="text-2xl font-bold">Meus lançamentos</h1>
-      <div className="grid grid-cols-3 gap-2">
+      {embutido ? <h2 className="text-xl font-bold -mb-2">Meus lançamentos</h2> : <h1 className="text-2xl font-bold">Meus lançamentos</h1>}
+      <div className={`grid grid-cols-3 gap-2 ${embutido ? 'hidden' : ''}`}>
         <div className="card card-pad text-center"><p className="num text-3xl">{lista.length}</p><p className="text-xs text-muted">lançamentos</p></div>
         <div className="card card-pad text-center"><p className="num text-3xl">{formatLitros(totDiesel)}</p><p className="text-xs text-muted">diesel (L)</p></div>
         <div className="card card-pad text-center"><p className="num text-3xl">{formatLitros(totArla)}</p><p className="text-xs text-muted">ARLA (L)</p></div>
@@ -65,7 +66,7 @@ export function MeusLancamentos() {
         <p className="text-muted">Nenhum lançamento seu neste movimento.</p>
       ) : (
         <ul className="card divide-y divide-[var(--border)]" data-testid="meus-lista">
-          {lista.map((a) => {
+          {(embutido ? lista.slice(0, 5) : lista).map((a) => {
             const pode = aberto_ && dentro(a.registrado_em);
             return (
               <li key={a.id} className="flex items-center gap-3 p-3">
@@ -91,6 +92,9 @@ export function MeusLancamentos() {
             );
           })}
         </ul>
+      )}
+      {embutido && lista.length > 5 && (
+        <Link to="/meus" className="btn btn-ghost btn-block -mt-2" data-testid="ver-todos-meus">Ver todos os {lista.length} lançamentos</Link>
       )}
 
       {!!q.data?.nao_abastecidos.length && (

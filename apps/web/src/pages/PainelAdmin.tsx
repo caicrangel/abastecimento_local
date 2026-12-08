@@ -31,6 +31,16 @@ interface Dash {
   quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;
 }
 
+const ZONA: Record<string, 'topo' | 'principal' | 'lateral'> = {
+  progresso: 'topo',
+  indicadores: 'topo',
+  quadro: 'principal',
+  por_hora: 'principal',
+  ultimos: 'principal',
+  alertas: 'lateral',
+  por_abastecedor: 'lateral',
+};
+
 /** T20 — Painel do admin (dashboard do movimento). */
 export function PainelAdmin() {
   const { config } = useApp();
@@ -53,7 +63,7 @@ export function PainelAdmin() {
 
   const blocos: Record<string, ReactNode> = {
     quadro: d.quadro && mov && (
-      <Bloco titulo="Quadro da frota" key="quadro" classe="tab:col-span-2 wide:col-span-2 wide:row-span-2">
+      <Bloco titulo="Quadro da frota" key="quadro" extra={<span className="text-xs text-muted">toque num número para ver ou agir</span>}>
         <Quadro itens={d.quadro.itens.filter((i) => i.na_lista || config.aparencia.mostrar_maquinas_no_quadro)} compacto aoTocar={setAtivo} />
         <div className="mt-3"><LegendaQuadro /></div>
       </Bloco>
@@ -61,10 +71,11 @@ export function PainelAdmin() {
     progresso: d.progresso && (
       <Bloco titulo="Progresso" key="progresso">
         <Progresso r={d.progresso} compacto />
-        <dl className="grid grid-cols-3 gap-2 mt-4 text-center">
-          <Num rotulo="concluído" valor={formatPct(d.progresso.pct, 0)} />
+        <dl className="grid grid-cols-2 tab:grid-cols-4 gap-2 mt-4 text-center">
+          <Num rotulo="conferido" valor={formatPct(((d.progresso.abastecidos + d.progresso.nao_abastecidos) / (d.progresso.total || 1)) * 100, 0)} />
           <Num rotulo="pendentes" valor={String(d.progresso.pendentes)} />
-          <Num rotulo="ritmo/hora" valor={String(d.progresso.ritmo_hora)} />
+          <Num rotulo="não abastecidos" valor={String(d.progresso.nao_abastecidos)} />
+          <Num rotulo="lançamentos/hora" valor={String(d.progresso.ritmo_hora)} />
         </dl>
         {aberto && (
           <p className="text-sm text-muted mt-3">
@@ -81,7 +92,7 @@ export function PainelAdmin() {
     ),
     indicadores: d.indicadores && (
       <Bloco titulo="Indicadores" key="indicadores" extra={d.comparacao ? <span className="text-xs text-muted">vs. média de {d.comparacao.movimentos} mov.</span> : null}>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+        <dl className="grid grid-cols-2 tab:grid-cols-3 gap-x-4 gap-y-4">
           <Ind rotulo="Diesel total" v={`${formatLitros(d.indicadores.diesel_l)} L`} atual={d.indicadores.diesel_l} media={d.comparacao?.diesel_l} />
           <Ind rotulo="ARLA total" v={`${formatLitros(d.indicadores.arla_l)} L`} atual={d.indicadores.arla_l} media={d.comparacao?.arla_l} />
           <Ind rotulo="ARLA % do diesel" v={formatPct(d.indicadores.arla_pct)} atual={d.indicadores.arla_pct} media={d.comparacao?.arla_pct} />
@@ -92,7 +103,7 @@ export function PainelAdmin() {
       </Bloco>
     ),
     alertas: (
-      <Bloco titulo={`Alertas${d.alertas.length ? ` (${d.alertas.length})` : ''}`} key="alertas" classe="tab:col-span-2 wide:col-span-1">
+      <Bloco titulo={`Alertas${d.alertas.length ? ` (${d.alertas.length})` : ''}`} key="alertas">
         {!d.alertas.length ? (
           <p className="text-ok font-semibold flex items-center gap-2"><IcCheck /> Nenhum alerta.</p>
         ) : (
@@ -128,9 +139,9 @@ export function PainelAdmin() {
       </Bloco>
     ),
     ultimos: (
-      <Bloco titulo="Últimos lançamentos" key="ultimos" classe="tab:col-span-2 wide:col-span-1">
+      <Bloco titulo="Últimos lançamentos" key="ultimos">
         {!d.ultimos.length ? <p className="text-muted">Nenhum ainda.</p> : (
-          <ul className="flex flex-col divide-y divide-[var(--border)]">
+          <ul className="grid tab:grid-cols-2 gap-x-6 [&>li]:border-b [&>li]:border-line">
             {d.ultimos.map((u) => (
               <li key={u.id}>
                 <button className="w-full flex items-center gap-3 py-2 text-left hover:bg-surface-2 rounded-[var(--r-sm)] px-1" onClick={() => setDetalhe(u.id)}>
@@ -146,6 +157,12 @@ export function PainelAdmin() {
       </Bloco>
     ),
   };
+
+  const ordem = config.aparencia.painel_admin_blocos;
+  const zona = (z: string) => ordem.filter((b) => ZONA[b] === z).map((b) => blocos[b]).filter(Boolean);
+  const topo = zona('topo');
+  const principal = zona('principal');
+  const lateral = zona('lateral');
 
   return (
     <div className="flex flex-col gap-4">
@@ -171,9 +188,15 @@ export function PainelAdmin() {
           {mov.fechado_em ? ` · fechado por ${mov.fechado_por_nome} às ${formatHoraBR(mov.fechado_em)}` : ''}
         </p>
       )}
-      <div className="grid gap-4 tab:grid-cols-2 wide:grid-cols-3 items-start">
-        {config.aparencia.painel_admin_blocos.map((b) => blocos[b]).filter(Boolean)}
-      </div>
+      {/* Layout em zonas: indicadores no topo; quadro, gráfico e últimos na coluna principal; alertas e equipe na lateral.
+          A ordem dentro de cada zona segue Configurações > Aparência > Painel do administrador. */}
+      {topo.length > 0 && <div className={`grid gap-4 items-stretch ${topo.length > 1 ? 'desk:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]' : ''}`}>{topo}</div>}
+      {(principal.length > 0 || lateral.length > 0) && (
+        <div className={`grid gap-4 items-start ${principal.length && lateral.length ? 'wide:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]' : ''}`}>
+          {principal.length > 0 && <div className="flex flex-col gap-4 min-w-0">{principal}</div>}
+          {lateral.length > 0 && <div className="flex flex-col gap-4 min-w-0 wide:sticky wide:top-[4.5rem]">{lateral}</div>}
+        </div>
+      )}
       {ativoAtual && mov && <AcoesVeiculo key={ativoAtual.veiculo_id + ativoAtual.situacao} item={ativoAtual} movimentoId={mov.id} movimentoAberto={aberto} origem="dashboard" aoFechar={() => setAtivo(null)} />}
       {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
     </div>
@@ -182,7 +205,7 @@ export function PainelAdmin() {
 
 function Bloco({ titulo, children, classe = '', extra }: { titulo: string; children: ReactNode; classe?: string; extra?: ReactNode }) {
   return (
-    <section className={`card card-pad ${classe}`}>
+    <section className={`card card-pad h-full ${classe}`}>
       <div className="flex items-baseline justify-between gap-2 mb-3">
         <h2 className="font-bold uppercase tracking-wide text-sm text-muted">{titulo}</h2>
         {extra}

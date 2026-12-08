@@ -61,7 +61,8 @@ function Veiculos() {
       <div className="flex flex-wrap gap-2">
         <input className="input flex-1 min-w-48" placeholder="Buscar nº, placa ou modelo" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <button className="btn btn-primary" onClick={() => setEditando('novo')} data-testid="novo-veiculo"><IcMais /> Novo</button>
-        <button className="btn btn-soft" onClick={() => setImportar(true)} data-testid="importar-csv"><IcUpload /> Importar CSV</button>
+        <button className="btn btn-soft" onClick={() => setImportar(true)} data-testid="importar-planilha"><IcUpload /> Importar planilha</button>
+        <a className="btn btn-ghost" href="/api/veiculos/planilha?frota=1" download title="Baixar a frota em Excel"><IcDownload /> Exportar</a>
       </div>
       <div className="flex gap-2 overflow-x-auto">
         {FILTROS.map(([k, t]) => (
@@ -99,7 +100,7 @@ function Veiculos() {
       </div>
       <p className="text-sm text-muted">{lista.length} veículo(s). Veículo com lançamentos não é excluído: só inativado.</p>
       {editando && <FormVeiculo v={editando === 'novo' ? null : editando} aoFechar={() => setEditando(null)} aoHistorico={(id) => { setEditando(null); setParams({ historico: id }); }} />}
-      {importar && <ImportarCSV aoFechar={() => setImportar(false)} />}
+      {importar && <ImportarPlanilha aoFechar={() => setImportar(false)} />}
       {historico && <HistoricoVeiculo id={historico} aoFechar={() => setParams({})} />}
     </div>
   );
@@ -191,89 +192,109 @@ function FormVeiculo({ v, aoFechar, aoHistorico }: { v: Veiculo | null; aoFechar
   );
 }
 
-interface Previa {
+interface ResultadoImport {
   confirmado: boolean;
   resumo: { novas: number; atualizadas: number; sem_mudanca: number; erros: number };
   linhas?: { linha: number; numero_ordem: string; status: string; erros: string[]; mudancas?: string[] }[];
 }
 
-function ImportarCSV({ aoFechar }: { aoFechar: () => void }) {
+/** Importação instantânea: baixa a planilha modelo, preenche e envia — os veículos são cadastrados na hora. */
+function ImportarPlanilha({ aoFechar }: { aoFechar: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [texto, setTexto] = useState<string | null>(null);
   const [nome, setNome] = useState('');
-  const [previa, setPrevia] = useState<Previa | null>(null);
+  const [res, setRes] = useState<ResultadoImport | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(false);
-  const ler = async (f: File | undefined) => {
+  const [enviando, setEnviando] = useState(false);
+  const [arrastando, setArrastando] = useState(false);
+  const enviar = async (f: File | undefined) => {
     if (!f) return;
     setNome(f.name);
     setErro(null);
-    setPrevia(null);
-    const buf = await f.arrayBuffer();
-    let t = new TextDecoder('utf-8').decode(buf);
-    if (t.includes('�')) t = new TextDecoder('windows-1252').decode(buf); // planilha salva em ANSI
-    setTexto(t);
-    setCarregando(true);
+    setRes(null);
+    setEnviando(true);
     try {
-      setPrevia(await api<Previa>('/api/veiculos/importar?confirmar=false', { method: 'POST', json: { csv: t } }));
+      const fd = new FormData();
+      fd.append('arquivo', f, f.name);
+      const r = await api<ResultadoImport>('/api/veiculos/importar?confirmar=true&parcial=true', { method: 'POST', body: fd });
+      setRes(r);
+      const feitos = r.resumo.novas + r.resumo.atualizadas;
+      if (feitos) {
+        toast(`${r.resumo.novas} cadastrado(s), ${r.resumo.atualizadas} atualizado(s)`, 'sucesso');
+        qc.invalidateQueries();
+      }
     } catch (e) {
       setErro(mensagemErro(e));
     } finally {
-      setCarregando(false);
+      setEnviando(false);
     }
   };
-  const confirmar = async () => {
-    setCarregando(true);
-    try {
-      const r = await api<Previa>('/api/veiculos/importar?confirmar=true', { method: 'POST', json: { csv: texto } });
-      toast(`Importação concluída: ${r.resumo.novas} novos, ${r.resumo.atualizadas} atualizados`, 'sucesso');
-      qc.invalidateQueries();
-      aoFechar();
-    } catch (e) {
-      setErro(mensagemErro(e));
-    } finally {
-      setCarregando(false);
-    }
-  };
+  const comErro = res?.linhas?.filter((l) => l.status === 'erro') ?? [];
+  const alterados = res?.linhas?.filter((l) => l.status !== 'erro') ?? [];
   return (
-    <Sheet aberto aoFechar={aoFechar} titulo="Importar veículos (CSV)" largo id="importar">
-      <div className="flex flex-col gap-3">
-        <p className="text-sm">Separador <b>;</b>, UTF-8, primeira linha = cabeçalho. Nº de ordem já existente = atualização. Booleanos aceitam S/N, SIM/NAO, 1/0, true/false.</p>
-        <a className="btn btn-ghost btn-sm self-start" href="/veiculos-modelo.csv" download><IcDownload tamanho={18} /> Baixar modelo</a>
-        <label className="btn btn-soft btn-block !min-h-16 border-2 border-dashed !border-line">
-          <IcUpload /> {nome || 'Escolher arquivo CSV'}
-          <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={(e) => ler(e.target.files?.[0])} data-testid="arquivo-csv" />
+    <Sheet aberto aoFechar={aoFechar} titulo="Importar veículos pela planilha" largo id="importar">
+      <div className="flex flex-col gap-4">
+        <ol className="grid gap-3 tab:grid-cols-2">
+          <li className="card !bg-surface-2 p-3 flex flex-col gap-2">
+            <span className="text-sm font-bold"><span className="pill pill-muted mr-1">1</span> Baixe a planilha modelo</span>
+            <span className="text-sm text-muted">Excel com as colunas certas, listas de opções e instruções. Colunas amarelas são obrigatórias.</span>
+            <div className="flex flex-wrap gap-2 mt-auto">
+              <a className="btn btn-primary btn-sm" href="/api/veiculos/planilha" download data-testid="baixar-modelo"><IcDownload tamanho={18} /> Planilha modelo</a>
+              <a className="btn btn-ghost btn-sm" href="/api/veiculos/planilha?frota=1" download title="A frota atual no mesmo formato, para editar em massa e reenviar"><IcDownload tamanho={18} /> Frota atual</a>
+            </div>
+          </li>
+          <li className="card !bg-surface-2 p-3 flex flex-col gap-2">
+            <span className="text-sm font-bold"><span className="pill pill-muted mr-1">2</span> Envie a planilha preenchida</span>
+            <span className="text-sm text-muted">Os veículos são cadastrados na hora. Nº de ordem que já existe é atualizado. Também aceita CSV com <b>;</b>.</span>
+          </li>
+        </ol>
+        <label
+          className={`flex flex-col items-center justify-center gap-1 min-h-28 rounded-[var(--r)] border-2 border-dashed cursor-pointer text-center p-4 transition-colors ${arrastando ? 'border-accent bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]' : 'border-line hover:border-accent'}`}
+          onDragOver={(e) => { e.preventDefault(); setArrastando(true); }}
+          onDragLeave={() => setArrastando(false)}
+          onDrop={(e) => { e.preventDefault(); setArrastando(false); void enviar(e.dataTransfer.files?.[0]); }}
+        >
+          <IcUpload tamanho={28} />
+          <span className="font-bold">{enviando ? 'Importando…' : nome ? `Enviar outra planilha (última: ${nome})` : 'Escolher ou arrastar a planilha aqui'}</span>
+          <span className="text-xs text-muted">.xlsx ou .csv</span>
+          <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" className="sr-only" disabled={enviando}
+            onChange={(e) => { void enviar(e.target.files?.[0]); e.target.value = ''; }} data-testid="arquivo-planilha" />
         </label>
-        {carregando && <div className="skeleton h-10" />}
-        {erro && <p className="campo-erro">{erro}</p>}
-        {previa && (
-          <>
+        {enviando && <div className="skeleton h-10" />}
+        {erro && <p className="campo-erro" role="alert">{erro}</p>}
+        {res && (
+          <div className="flex flex-col gap-3" data-testid="resultado-importacao">
             <div className="flex flex-wrap gap-2">
-              <span className="pill pill-ok">{previa.resumo.novas} novas</span>
-              <span className="pill pill-warn">{previa.resumo.atualizadas} atualizadas</span>
-              <span className="pill pill-muted">{previa.resumo.sem_mudanca} sem mudança</span>
-              <span className="pill pill-bad">{previa.resumo.erros} com erro</span>
+              <span className="pill pill-ok">{res.resumo.novas} cadastrado(s)</span>
+              <span className="pill pill-warn">{res.resumo.atualizadas} atualizado(s)</span>
+              <span className="pill pill-muted">{res.resumo.sem_mudanca} sem mudança</span>
+              {res.resumo.erros > 0 && <span className="pill pill-bad">{res.resumo.erros} com erro (não importado)</span>}
             </div>
-            <div className="max-h-[40dvh] overflow-auto border border-line rounded-[var(--r-sm)]">
-              <table className="tabela">
-                <thead><tr><th>Linha</th><th>Nº</th><th>Situação</th><th>Detalhe</th></tr></thead>
-                <tbody>
-                  {previa.linhas?.filter((l) => l.status !== 'sem_mudanca').map((l) => (
-                    <tr key={l.linha}>
-                      <td>{l.linha}</td>
-                      <td className="num">{l.numero_ordem}</td>
-                      <td>{l.status === 'erro' ? <b className="text-bad">erro</b> : l.status}</td>
-                      <td className="text-xs">{l.erros.join('; ') || l.mudancas?.join('; ')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <button className="btn btn-primary" disabled={!!previa.resumo.erros || carregando || !(previa.resumo.novas + previa.resumo.atualizadas)} onClick={confirmar} data-testid="confirmar-importacao">
-              {previa.resumo.erros ? 'Corrija as linhas com erro' : `Importar ${previa.resumo.novas + previa.resumo.atualizadas} veículo(s)`}
-            </button>
-          </>
+            {comErro.length > 0 && (
+              <div>
+                <p className="font-bold text-sm mb-1">Corrija estas linhas na planilha e envie de novo:</p>
+                <div className="max-h-[35dvh] overflow-auto border border-line rounded-[var(--r-sm)]">
+                  <table className="tabela">
+                    <thead><tr><th>Linha</th><th>Nº</th><th>Problema</th></tr></thead>
+                    <tbody>
+                      {comErro.map((l) => (
+                        <tr key={l.linha}><td>{l.linha}</td><td className="num">{l.numero_ordem || '—'}</td><td className="text-sm text-bad">{l.erros.join('; ')}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            {alterados.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-semibold">Ver o que foi cadastrado/atualizado ({alterados.length})</summary>
+                <ul className="mt-1 max-h-48 overflow-auto">
+                  {alterados.map((l) => <li key={l.linha}><b className="num">{l.numero_ordem}</b> — {l.status === 'nova' ? 'novo' : l.mudancas?.join('; ')}</li>)}
+                </ul>
+              </details>
+            )}
+            <button className="btn btn-primary self-end" onClick={aoFechar}>Concluir</button>
+          </div>
         )}
       </div>
     </Sheet>

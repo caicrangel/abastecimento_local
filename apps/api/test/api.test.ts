@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import ExcelJS from 'exceljs';
 import { randomUUID } from 'node:crypto';
 import { criarUsuario, criarVeiculos, entrar, lancar, limparBanco, novoApp, prisma } from './helpers';
 import { abrirMovimento } from '../src/services/movimentos';
@@ -109,6 +110,43 @@ describe('veículos e importação CSV', () => {
     expect(lista.map((v: { numero_ordem: string }) => v.numero_ordem)).toEqual(['30101', '30106', '90010']);
     const de2 = await post('/api/veiculos/importar?confirmar=false', admin, { csv: csv.split('\n').slice(0, 2).join('\n').replace(';300;', ';310;') });
     expect(de2.json().resumo.atualizadas).toBe(1);
+  });
+});
+
+describe('planilha modelo de veículos', () => {
+  it('baixa o modelo, preenche e importa na hora (linhas com erro ficam de fora)', async () => {
+    const r = await get('/api/veiculos/planilha', admin);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('spreadsheetml');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(r.rawPayload as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet('Veículos')!;
+    expect(ws.getRow(1).getCell(1).value).toBe('Nº de ordem');
+    ws.addRow(['31001', 'Ônibus', 'abc1d23', 'Caio Apache', 300, 40.5, 'S', 'S', '', 'S', 'S']);
+    ws.addRow(['31002', 'Máquina', '', 'Gerador', 80]);
+    ws.addRow(['31003', 'Carro', '', '', 100]);
+    ws.addRow(['31004', 'Ônibus', '', '', '']);
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const b = '----cbhplanilha';
+    const payload = Buffer.concat([
+      Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="arquivo"; filename="frota.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`),
+      buf,
+      Buffer.from(`\r\n--${b}--\r\n`),
+    ]);
+    const imp = await app.inject({ method: 'POST', url: '/api/veiculos/importar?confirmar=true&parcial=true', headers: { cookie: admin, 'content-type': `multipart/form-data; boundary=${b}` }, payload });
+    expect(imp.statusCode).toBe(200);
+    expect(imp.json().resumo).toMatchObject({ novas: 2, erros: 2 });
+    expect(imp.json().linhas.filter((l: { status: string }) => l.status === 'erro').map((l: { linha: number }) => l.linha)).toEqual([4, 5]);
+    const lista = (await get('/api/veiculos?ativo=todos', admin)).json() as { numero_ordem: string; placa: string; tanque_arla_l: number; tipo: string; usa_roleta: boolean; controla_pendencia: boolean }[];
+    const v1 = lista.find((v) => v.numero_ordem === '31001')!;
+    expect(v1).toMatchObject({ placa: 'ABC1D23', tanque_arla_l: 40.5, tipo: 'ONIBUS' });
+    const v2 = lista.find((v) => v.numero_ordem === '31002')!;
+    expect(v2).toMatchObject({ tipo: 'MAQUINA', usa_roleta: false, controla_pendencia: false });
+    // planilha com a frota atual volta no mesmo formato
+    const frota = await get('/api/veiculos/planilha?frota=1', admin);
+    const wb2 = new ExcelJS.Workbook();
+    await wb2.xlsx.load(frota.rawPayload as unknown as ArrayBuffer);
+    expect(wb2.getWorksheet('Veículos')!.rowCount).toBe(3);
   });
 });
 

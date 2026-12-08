@@ -13,7 +13,8 @@ import { prisma } from '../db';
 import { env } from '../env';
 import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
-import { dataDB, isoData, num } from '../lib/util';
+import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
+import { usuarioDe } from '../plugins/auth';
 import { dataRefAgora, montarQuadro, movimentoAberto, resumoMovimento, ultimosAbastecimentos } from '../services/movimentos';
 
 interface Alerta {
@@ -201,6 +202,120 @@ export async function dashboardRotas(app: FastifyInstance) {
         flags: a.flags,
       })),
       quadro,
+    };
+  });
+
+  /**
+   * Dashboard operacional (aba "Resumo" do abastecedor): só informativo.
+   * Movimento atual (ou o mais recente), meus números, equipe, ritmo, prioridades da noite e últimas noites.
+   */
+  app.get('/api/dashboard/operacional', async (req) => {
+    const eu = usuarioDe(req);
+    const cfg = await obterConfig();
+    const aberto = await movimentoAberto();
+    const mov = aberto ?? (await prisma.movimentos.findFirst({ orderBy: { data_referencia: 'desc' } }));
+    const resumo = await resumoMovimento(mov);
+
+    // ---- últimas noites (fechadas): progresso da equipe e a minha parte
+    const noitesMov = await prisma.movimentos.findMany({ where: { status: 'FECHADO', ...(mov ? { id: { not: mov.id } } : {}) }, orderBy: { data_referencia: 'desc' }, take: 7, select: { id: true, data_referencia: true } });
+    const ids = noitesMov.map((m) => m.id);
+    const [sit, meusNoites] = await Promise.all([
+      ids.length ? prisma.movimento_veiculos.groupBy({ by: ['movimento_id', 'situacao'], where: { movimento_id: { in: ids }, na_lista: true }, _count: { _all: true } }) : Promise.resolve([]),
+      ids.length ? prisma.abastecimentos.groupBy({ by: ['movimento_id'], where: { movimento_id: { in: ids }, usuario_id: eu.id }, _count: { _all: true }, _sum: { diesel_l: true } }) : Promise.resolve([]),
+    ]);
+    const noites = noitesMov.map((m) => {
+      const c = (s: string) => sit.find((x) => x.movimento_id === m.id && x.situacao === s)?._count._all ?? 0;
+      const meu = meusNoites.find((x) => x.movimento_id === m.id);
+      return {
+        data_referencia: isoData(m.data_referencia),
+        total: c('ABASTECIDO') + c('NAO_ABASTECIDO') + c('PENDENTE'),
+        abastecidos: c('ABASTECIDO'),
+        nao_abastecidos: c('NAO_ABASTECIDO'),
+        meus: meu?._count._all ?? 0,
+        meu_diesel_l: num(meu?._sum.diesel_l) ?? 0,
+      };
+    });
+
+    if (!mov || !resumo) return { movimento: null, progresso: null, eu: null, equipe: [], por_hora: [], prioridades: null, noites };
+
+    const abast = await prisma.abastecimentos.findMany({ where: { movimento_id: mov.id }, include: { usuario: { select: { nome: true } } }, orderBy: { registrado_em: 'asc' } });
+    const meus = abast.filter((a) => a.usuario_id === eu.id);
+    const marcados = await prisma.movimento_veiculos.count({ where: { movimento_id: mov.id, situacao: 'NAO_ABASTECIDO', ciencia_por: eu.id } });
+    const umaHora = Date.now() - 3600_000;
+    const ritmo = abast.filter((a) => a.registrado_em.getTime() >= umaHora).length;
+    const meuRitmo = meus.filter((a) => a.registrado_em.getTime() >= umaHora).length;
+    const previsao = mov.status === 'ABERTO' && ritmo > 0 && resumo.pendentes > 0 ? new Date(Date.now() + (resumo.pendentes / ritmo) * 3600_000) : null;
+
+    // ---- por hora: equipe x eu
+    const ini = Math.floor(minutosDoDia(cfg.movimento_hora_inicio) / 60);
+    const fim = Math.floor(minutosDoDia(cfg.movimento_hora_fim) / 60);
+    const horas: number[] = [];
+    for (let h = ini; h !== fim; h = (h + 1) % 24) horas.push(h);
+    const tot = new Map<number, number>();
+    const mm = new Map<number, number>();
+    for (const a of abast) {
+      const h = partesLocais(a.registrado_em, env.TZ).hora;
+      tot.set(h, (tot.get(h) ?? 0) + 1);
+      if (a.usuario_id === eu.id) mm.set(h, (mm.get(h) ?? 0) + 1);
+    }
+    for (const h of tot.keys()) if (!horas.includes(h)) horas.push(h);
+    const por_hora = horas.map((h) => ({ rotulo: String(h).padStart(2, '0'), total: tot.get(h) ?? 0, meus: mm.get(h) ?? 0 }));
+
+    // ---- equipe
+    const porAb = new Map<string, { nome: string; lancamentos: number; eu: boolean }>();
+    for (const a of abast) {
+      const x = porAb.get(a.usuario_id) ?? { nome: a.usuario.nome, lancamentos: 0, eu: a.usuario_id === eu.id };
+      x.lancamentos++;
+      porAb.set(a.usuario_id, x);
+    }
+
+    // ---- prioridades entre os pendentes: diário obrigatório, vários movimentos sem abastecer, AT
+    const pend = await prisma.movimento_veiculos.findMany({ where: { movimento_id: mov.id, na_lista: true, situacao: 'PENDENTE' }, include: { veiculo: true } });
+    const diarios = ordenarNumero(pend.filter((p) => p.veiculo.abastecimento_diario_obrigatorio).map((p) => ({ numero_ordem: p.veiculo.numero_ordem }))).map((v) => v.numero_ordem);
+    const ultimosMovs = await prisma.movimentos.findMany({ where: { data_referencia: { lt: mov.data_referencia } }, orderBy: { data_referencia: 'desc' }, take: 15, select: { id: true } });
+    const hist = pend.length
+      ? await prisma.movimento_veiculos.findMany({ where: { movimento_id: { in: ultimosMovs.map((m) => m.id) }, veiculo_id: { in: pend.map((p) => p.veiculo_id) } }, select: { movimento_id: true, veiculo_id: true, situacao: true } })
+      : [];
+    const ultimosAb = await ultimosAbastecimentos();
+    const hoje = dataLocalISO(new Date(), env.TZ);
+    const seguidos: { numero_ordem: string; movimentos: number }[] = [];
+    const at: { numero_ordem: string; dias: number | null }[] = [];
+    for (const p of pend) {
+      const mapa = new Map(hist.filter((h) => h.veiculo_id === p.veiculo_id).map((h) => [h.movimento_id, h.situacao]));
+      const n = movimentosSeguidosSemAbastecer(ultimosMovs.map((m) => mapa.get(m.id) ?? null));
+      if (!p.veiculo.abastecimento_diario_obrigatorio && n >= cfg.movimentos_sem_abastecer_alerta) seguidos.push({ numero_ordem: p.veiculo.numero_ordem, movimentos: n });
+      const u = ultimosAb.get(p.veiculo_id);
+      const dias = diasSemAbastecer(u ? dataLocalISO(u, env.TZ) : dataLocalISO(p.veiculo.criado_em, env.TZ), hoje);
+      if (situacaoAT(dias, cfg.at_dias_atencao, cfg.at_dias_critico) !== 'ok') at.push({ numero_ordem: p.veiculo.numero_ordem, dias });
+    }
+    seguidos.sort((a, b) => b.movimentos - a.movimentos);
+    at.sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0));
+
+    return {
+      movimento: { ...resumo, atrasado: mov.status === 'ABERTO' && isoData(mov.data_referencia)! < (await dataRefAgora()) },
+      progresso: {
+        total: resumo.total,
+        abastecidos: resumo.abastecidos,
+        nao_abastecidos: resumo.nao_abastecidos,
+        pendentes: resumo.pendentes,
+        pct: resumo.total ? ((resumo.abastecidos + resumo.nao_abastecidos) / resumo.total) * 100 : 0,
+        ritmo_hora: ritmo,
+        previsao_termino: previsao,
+      },
+      eu: {
+        lancamentos: meus.length,
+        diesel_l: Math.round(meus.reduce((s, a) => s + Number(a.diesel_l), 0) * 10) / 10,
+        arla_l: Math.round(meus.reduce((s, a) => s + (num(a.arla_l) ?? 0), 0) * 10) / 10,
+        nao_abastecidos_marcados: marcados,
+        ritmo_hora: meuRitmo,
+        primeiro_em: meus[0]?.registrado_em ?? null,
+        ultimo_em: meus.at(-1)?.registrado_em ?? null,
+        parte_pct: abast.length ? (meus.length / abast.length) * 100 : 0,
+      },
+      equipe: [...porAb.values()].sort((a, b) => b.lancamentos - a.lancamentos),
+      por_hora,
+      prioridades: { diarios_pendentes: diarios, seguidos_sem_abastecer: seguidos.slice(0, 30), at: at.slice(0, 30) },
+      noites,
     };
   });
 

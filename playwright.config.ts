@@ -28,7 +28,7 @@ export default defineConfig({
     { name: 'pixel-7', use: { ...devices['Pixel 7'] } },
     // descritor do iPhone 13 rodando no Chromium (viewport/toque/UA do iPhone)
     { name: 'iphone-13', use: { ...devices['iPhone 13'], browserName: 'chromium' } },
-    { name: 'computador', use: { viewport: { width: 1440, height: 900 } }, testMatch: /admin|configuracoes|responsivo/ },
+    { name: 'computador', use: { viewport: { width: 1440, height: 900 } }, testMatch: /admin|configuracoes|planilha|responsivo/ },
   ],
   webServer: process.env.E2E_URL
     ? undefined
