@@ -16,7 +16,8 @@ export async function obterConfig(): Promise<Config> {
   if (cache && Date.now() - cache.em < 30_000) return cache.valor;
   const linhas = await prisma.configuracoes.findMany();
   const salvo: Record<string, unknown> = {};
-  for (const l of linhas) salvo[l.chave] = l.valor;
+  // chaves com '_' guardam arquivos (logo), não regras
+  for (const l of linhas) if (!l.chave.startsWith('_')) salvo[l.chave] = l.valor;
   let c = mesclarConfig(padraoComEnv(), migrarCamposAntigos(salvo) as Partial<Config>);
   const v = configSchema.safeParse(c);
   if (!v.success) c = padraoComEnv(); // configuração corrompida não derruba o app

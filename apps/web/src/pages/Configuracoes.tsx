@@ -7,21 +7,22 @@ import {
 } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
-import { preferencias, type FonteAparelho, type TemaAparelho } from '../lib/tema';
+import { preferencias, urlLogo, type FonteAparelho, type TemaAparelho } from '../lib/tema';
+import { prepararLogo } from '../lib/foto';
 import type { ItemQuadro } from '../lib/tipos';
 import { CabecalhoPagina } from '../components/Pagina';
 import { SecLancamento } from './ConfigLancamento';
 import { Quadro } from '../components/Quadro';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
-import { IcDescer, IcLixo, IcMais, IcSubir } from '../components/Icones';
+import { IcDescer, IcLixo, IcMais, IcSubir, IcUpload } from '../components/Icones';
 
 interface RespConfig { config: Config; padrao: Config; colunas_r2: { campo: string; titulo: string }[]; personalizadas: string[] }
 type Sec = { rota: string; titulo: string; chaves: (keyof Config)[]; desc?: string };
 
 /** Seções da aba — cada uma lista as chaves de configuração que edita (usado para "restaurar padrão"). */
 const SECOES: Sec[] = [
-  { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'], desc: 'Nome, cores, tema e painel' },
+  { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'], desc: 'Logo, nome, cores, tema e menu' },
   { rota: 'movimento', titulo: 'Movimento', chaves: ['abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'], desc: 'Reabrir e corrigir no plantão' },
   { rota: 'lancamento', titulo: 'Lançamento', chaves: ['campos_sistema', 'ordem_campos', 'campos_extras', 'atalhos_arla', 'motivos_roleta_nao_lida', 'roleta_salto_max', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s'], desc: 'Campos pedidos ao abastecer' },
   { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'], desc: 'Janelas, saltos e alertas de AT' },
@@ -285,6 +286,7 @@ function SecAparencia({ c, set }: { c: Config; set: Setter }) {
     <>
       <p className="text-sm text-muted -mt-2">As mudanças aparecem na hora, só para você, como prévia. Ao salvar, valem para todos os aparelhos.</p>
       <Grupo titulo="Identidade">
+        <EditorLogo id={a.logo} aoMudar={(v) => s('logo', v)} />
         <Linha rotulo="Nome do app" dica="Aparece no topo, na tela de entrada e na aba do navegador"><input className="input" value={a.nome_app} maxLength={40} onChange={(e) => s('nome_app', e.target.value)} data-testid="cfg-nome-app" /></Linha>
         <Linha rotulo="Empresa" dica="Cabeçalho dos relatórios impressos"><input className="input" value={a.empresa} maxLength={60} onChange={(e) => s('empresa', e.target.value)} /></Linha>
       </Grupo>
@@ -326,6 +328,9 @@ function SecAparencia({ c, set }: { c: Config; set: Setter }) {
             </div>
           )}
         </div>
+      </Grupo>
+      <Grupo titulo="Menu lateral (computador)" dica="No menu tem os botões “Recolher menu” e de tema claro/escuro; a escolha de cada pessoa fica no aparelho dela.">
+        <Liga rotulo="Começar recolhido" dica="Só os ícones, deixando mais espaço para as telas" valor={a.menu_recolhido} aoMudar={(v) => s('menu_recolhido', v)} testid="cfg-menu-recolhido" />
       </Grupo>
       <Grupo titulo="Comportamento da interface">
         <Liga rotulo="Animações" dica="Pulso no quadro, transições de folhas" valor={a.animacoes} aoMudar={(v) => s('animacoes', v)} />
@@ -599,6 +604,44 @@ function SecSistema() {
           </div>
         )}
       </Sheet>
+    </div>
+  );
+}
+
+/** Logo: envia a imagem na hora (fica guardada), mas só passa a valer para todos depois de Salvar. */
+function EditorLogo({ id, aoMudar }: { id: string; aoMudar: (id: string) => void }) {
+  const toast = useToast();
+  const enviar = useMutation({
+    mutationFn: async (f: File) => api<{ id: string }>('/api/configuracoes/logo', { method: 'POST', json: { dados: await prepararLogo(f) } }),
+    onSuccess: (r) => { aoMudar(r.id); toast('Logo carregada. Confira a prévia e toque em Salvar.', 'sucesso'); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+  return (
+    <div className="flex flex-col gap-3" data-testid="cfg-logo">
+      <div>
+        <span className="campo-label !mb-0.5">Logo</span>
+        <p className="text-sm text-muted">Aparece grande na tela de entrada, no topo do menu e na aba do navegador. PNG com fundo transparente fica melhor; a imagem é reduzida para até 600 px.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 max-w-[440px]">
+        {/* prévia como fica no tema claro e no escuro */}
+        {(['#ffffff', '#15191d'] as const).map((fundo) => (
+          <div key={fundo} className="grid place-items-center h-28 rounded-[var(--r-sm)] border border-line p-3" style={{ background: fundo }}>
+            {id ? (
+              // no tema escuro o sistema põe a logo num quadro claro (igual ao menu e à tela de entrada)
+              <span className={`grid place-items-center max-h-full max-w-full ${fundo === '#ffffff' ? '' : 'bg-white rounded-[var(--r-sm)] p-1.5'}`}>
+                <img src={urlLogo(id)} alt={`Logo no tema ${fundo === '#ffffff' ? 'claro' : 'escuro'}`} className="max-h-[5.5rem] max-w-full object-contain" />
+              </span>
+            ) : <img src="/icone.svg" alt="" className="w-14 h-14 opacity-90" />}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <label className={`btn btn-soft ${enviar.isPending ? 'opacity-60 pointer-events-none' : ''}`}>
+          <IcUpload tamanho={18} /> {enviar.isPending ? 'Carregando…' : id ? 'Trocar logo' : 'Enviar logo'}
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) enviar.mutate(f); e.target.value = ''; }} data-testid="input-logo" />
+        </label>
+        {id && <button type="button" className="btn btn-ghost" onClick={() => aoMudar('')} data-testid="remover-logo"><IcLixo tamanho={18} /> Usar o ícone padrão</button>}
+      </div>
     </div>
   );
 }

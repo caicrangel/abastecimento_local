@@ -42,7 +42,9 @@ export async function segurancaPlugin(app: FastifyInstance) {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'same-origin');
     reply.header('Content-Security-Policy', CSP);
-    if (req.url.startsWith('/api/') && !req.url.startsWith('/api/fotos/')) {
+    // a logo tem endereço novo a cada imagem: pode ficar em cache (o cabeçalho vem da rota)
+    const logo = req.url.startsWith('/api/configuracoes/logo/') && reply.statusCode === 200;
+    if (req.url.startsWith('/api/') && !req.url.startsWith('/api/fotos/') && !logo) {
       reply.header('Cache-Control', 'no-store');
     }
     return payload;

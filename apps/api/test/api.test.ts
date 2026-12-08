@@ -740,3 +740,31 @@ describe('campos do lançamento configuráveis', () => {
     expect(ok.json().diesel_l).toBeNull();
   });
 });
+
+describe('logo do sistema', () => {
+  it('envia, serve com cache, vale ao salvar a aparência e some ao restaurar', async () => {
+    const dados = `data:image/jpeg;base64,${(await fotoJpeg()).toString('base64')}`;
+    expect((await post('/api/configuracoes/logo', marcos, { dados })).statusCode).toBe(403);
+    expect((await post('/api/configuracoes/logo', admin, { dados: 'data:image/svg+xml;base64,PHN2Zz4=' })).statusCode).toBe(400);
+    expect((await post('/api/configuracoes/logo', admin, { dados: 'data:image/png;base64,aGVsbG8=' })).statusCode).toBe(400);
+    const r = await post('/api/configuracoes/logo', admin, { dados });
+    expect(r.statusCode, r.body).toBe(200);
+    const { id } = r.json();
+    expect(id).toMatch(/^[a-f0-9]{16}$/);
+    const img = await app.inject({ method: 'GET', url: `/api/configuracoes/logo/${id}` });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/jpeg');
+    expect(img.headers['cache-control']).toContain('immutable');
+
+    const put = (logo: string) => app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { aparencia: { logo } } });
+    expect((await put('0123456789abcdef')).statusCode).toBe(400);
+    expect((await put(id)).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/configuracoes/aparencia' })).json().logo).toBe(id);
+    const cfg = (await get('/api/configuracoes', admin)).json();
+    expect(cfg.personalizadas.some((k: string) => k.startsWith('_'))).toBe(false);
+
+    expect((await post('/api/configuracoes/restaurar', admin, { chaves: ['aparencia'] })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/configuracoes/aparencia' })).json().logo).toBe('');
+    expect((await app.inject({ method: 'GET', url: `/api/configuracoes/logo/${id}` })).statusCode).toBe(404);
+  });
+});

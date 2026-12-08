@@ -16,6 +16,10 @@ export const tipoPadraoSchema = z.object({
 export const aparenciaSchema = z.object({
   nome_app: z.string().min(1).max(40),
   empresa: z.string().max(60),
+  /** Logo enviada em Configurações (id da imagem, '' = ícone padrão). Servida em /api/configuracoes/logo/:id. */
+  logo: z.string().regex(/^([a-f0-9]{16})?$/),
+  /** No computador o menu lateral começa recolhido (só ícones); cada aparelho pode mudar. */
+  menu_recolhido: z.boolean(),
   tema: z.enum(['auto', 'claro', 'escuro']),
   cor_destaque: cor,
   cor_abastecido: cor,
@@ -131,6 +135,8 @@ export const CONFIG_PADRAO: Config = {
   aparencia: {
     nome_app: 'CBH Abastecimento',
     empresa: 'Cidade BH Transportes',
+    logo: '',
+    menu_recolhido: false,
     tema: 'auto',
     cor_destaque: '#F5B400',
     cor_abastecido: '#1FA855',

@@ -11,6 +11,15 @@ export const preferencias = {
     localStorage.setItem('cbh.tema', t);
     window.dispatchEvent(new Event('cbh-preferencias'));
   },
+  /** Menu lateral recolhido neste aparelho (null = segue o padrão do sistema). */
+  menuRecolhido(): boolean | null {
+    const v = localStorage.getItem('cbh.menu');
+    return v === null ? null : v === 'recolhido';
+  },
+  setMenuRecolhido(r: boolean) {
+    localStorage.setItem('cbh.menu', r ? 'recolhido' : 'aberto');
+    window.dispatchEvent(new Event('cbh-preferencias'));
+  },
   fonte(): FonteAparelho {
     return (localStorage.getItem('cbh.fonte') as FonteAparelho) || 'config';
   },
@@ -50,6 +59,15 @@ export function aplicarAparencia(a: Aparencia) {
   root.style.setProperty('--cell-min', cel[0]);
   root.style.setProperty('--cell-desk', cel[1]);
   document.title = a.nome_app;
+  // a logo enviada também vira o ícone da aba
+  const icone = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (icone) {
+    const href = a.logo ? urlLogo(a.logo) : '/icone.svg';
+    if (icone.getAttribute('href') !== href) {
+      icone.href = href;
+      icone.type = a.logo ? '' : 'image/svg+xml';
+    }
+  }
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', escuro ? '#0d1013' : '#f2f3ef');
 }
 
@@ -61,3 +79,8 @@ export function aoMudarEsquemaDoSistema(f: () => void) {
     window.removeEventListener('cbh-preferencias', f);
   };
 }
+
+export const urlLogo = (id: string) => `/api/configuracoes/logo/${id}`;
+
+/** Tema que está valendo agora na tela (já resolvido o "automático"). */
+export const temaEscuroAgora = () => document.documentElement.dataset.theme === 'dark';

@@ -5,6 +5,7 @@ import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import type { Usuario } from '../lib/tipos';
 import { avisarEntrada } from '../lib/sessao';
+import { Logo } from '../components/Marca';
 
 export function Login() {
   const { config } = useApp();
@@ -35,8 +36,9 @@ export function Login() {
   return (
     <div className="min-h-dvh grid desk:grid-cols-[minmax(0,1.15fr)_minmax(440px,1fr)] bg-bg">
       <aside className="login-painel hidden desk:flex" aria-hidden="true">
-        <div className="flex items-center gap-3">
-          <img src="/icone.svg" alt="" className="w-11 h-11" />
+        <div className="flex items-center gap-4">
+          {/* a logo da empresa vai num fundo claro para não sumir no painel escuro */}
+          {config.aparencia.logo ? <span className="rounded-xl bg-white p-2.5 shadow-sm"><Logo className="h-16 max-w-[220px]" /></span> : <Logo className="w-11 h-11" />}
           <span className="leading-tight">
             <b className="block font-display text-2xl tracking-wide">{config.aparencia.nome_app}</b>
             <span className="text-sm opacity-70">{config.aparencia.empresa}</span>
@@ -50,13 +52,23 @@ export function Login() {
 
       <div className="flex flex-col justify-center items-center px-[var(--gutter)] py-10 pt-[calc(env(safe-area-inset-top)+2.5rem)]">
         <div className="w-full max-w-[400px]">
-          <div className="flex items-center gap-3 mb-10 desk:hidden">
-            <img src="/icone.svg" alt="" className="w-14 h-14" />
-            <div>
-              <p className="font-display text-3xl font-bold tracking-wide leading-none">{config.aparencia.nome_app}</p>
-              <p className="text-muted">{config.aparencia.empresa}</p>
+          {config.aparencia.logo ? (
+            <div className="flex flex-col items-center text-center gap-3 mb-10" data-testid="login-logo">
+              <span className="logo-fundo"><Logo className="h-28 desk:h-32 max-w-[300px]" /></span>
+              <div className="desk:hidden">
+                <p className="font-display text-2xl font-bold tracking-wide leading-none">{config.aparencia.nome_app}</p>
+                <p className="text-muted text-sm">{config.aparencia.empresa}</p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-3 mb-10 desk:hidden">
+              <Logo className="w-14 h-14" />
+              <div>
+                <p className="font-display text-3xl font-bold tracking-wide leading-none">{config.aparencia.nome_app}</p>
+                <p className="text-muted">{config.aparencia.empresa}</p>
+              </div>
+            </div>
+          )}
           <h1 className="font-display text-[2rem] font-bold leading-tight">Entrar</h1>
           <p className="text-muted mb-7">Use o usuário e a senha que o administrador passou para você.</p>
           <form onSubmit={entrar} className="flex flex-col gap-4" noValidate>
