@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FLAG_LABEL, formatHoraBR, formatInteiro, formatLitros, TIPO_LABEL, type Flag } from '@cbh/shared';
 import { api, ApiError, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
+import { useEstado } from '../lib/dados';
 import type { ItemQuadro } from '../lib/tipos';
 import { CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from './Campos';
 import { DetalheAbastecimento } from './DetalheAbastecimento';
@@ -64,7 +65,8 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar 
   });
   const lancar = () => nav(`/lancar?veiculo=${item.veiculo_id}&de=${origem}`);
   const minutos = item.ciencia_em ? (Date.now() - new Date(item.ciencia_em).getTime()) / 60_000 : 999;
-  const podeDesfazer = aberto && (admin || (item.ciencia_por === usuario?.id && minutos <= config.janela_correcao_min));
+  const noPlantao = useEstado().data?.corrige_no_plantao === true;
+  const podeDesfazer = aberto && (admin || (item.ciencia_por === usuario?.id && (minutos <= config.janela_correcao_min || noPlantao)));
 
   return (
     <div className="flex flex-col gap-4">

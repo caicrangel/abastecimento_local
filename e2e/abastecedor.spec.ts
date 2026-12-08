@@ -50,6 +50,8 @@ test.describe.serial('Noite do abastecedor', () => {
     const alvos = await pendentes(page, 5);
     await page.goto('/');
     const primeira = celula(page, alvos[0].numero_ordem);
+    // centraliza o número (fora da tela o toque cairia na barra de navegação de baixo)
+    await primeira.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const caixa = (await primeira.boundingBox())!;
     await page.mouse.move(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
     await page.mouse.down();

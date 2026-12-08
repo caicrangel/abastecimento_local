@@ -79,7 +79,7 @@ sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp
 
 1. **Configurações** (menu lateral do admin) — tudo que muda a cara e o comportamento do sistema fica aqui:
    - *Aparência e layout*: nome do app, empresa, tema claro/escuro, cores (destaque, abastecido, não abastecido), tamanho da letra, densidade, cantos, quadro da frota (colunas, tamanho, rótulo, ponto do diário), blocos e ordem do Painel do admin, animações, vibração. As mudanças aparecem na hora como prévia e valem para todos ao salvar.
-   - *Movimento*: horário de início/fim, abertura e fechamento automáticos e a permissão **abastecedor reabre no plantão** (ligada por padrão).
+   - *Movimento*: horário de início/fim, abertura e fechamento automáticos e as permissões **abastecedor reabre no plantão** e **corrige os próprios lançamentos no plantão** (ligadas por padrão).
    - *Lançamento*: foto obrigatória, odômetro, confirmação, fila sem internet, atualização do quadro, atalhos de ARLA, motivos de "roleta não lida".
    - *Limites e alertas*, *Motivos de não abastecimento* (incluir, renomear, ordenar, desativar), *Tipos de veículo* (padrões no cadastro), *Relatórios* (colunas do R2 no layout da planilha), *Fotos* (retenção e compressão), *Este aparelho* (tema e letra só neste celular) e *Sistema e auditoria*.
    - Cada seção tem **Restaurar padrão**. Os valores do `.env` servem só como ponto de partida.
@@ -134,7 +134,8 @@ docker compose up -d
 - **Seleção múltipla**: no quadro, **segure** um número cinza → toque em outros → "Não abasteceram (N)" → motivo, roleta de cada um e ciência. Um toque rápido abre o resumo do veículo.
 - **Fechamento**: só fecha com zero pendentes; o sistema mostra a lista do que falta. O fechamento automático das 06:00 não fecha com pendentes.
 - **Reabrir**: enquanto o plantão não termina (até a hora de fim, padrão 06:00), o abastecedor pode reabrir o movimento fechado pelo Painel para corrigir ou incluir algo — informa o motivo, que vai para a auditoria — e depois fecha de novo. Passada a hora de fim, só o admin reabre (com justificativa). A permissão liga/desliga em *Configurações → Movimento*.
-- **Janela de correção**: o abastecedor corrige o próprio lançamento por 10 min (configurável); depois, só o admin, com justificativa registrada no histórico.
+- **Corrigir durante o plantão**: com o movimento aberto (ou reaberto) do plantão em curso, o abastecedor edita os **próprios** lançamentos (diesel, ARLA, roleta, odômetro) e desfaz as próprias marcações de não abastecido, sem o limite de minutos — pelo quadro (toque no veículo → Corrigir) ou em Resumo → Meus lançamentos. Cada correção fica no histórico. Liga/desliga em *Configurações → Movimento*.
+- **Janela de correção**: o abastecedor corrige o próprio lançamento por 10 min (configurável) — ou durante todo o plantão, se a opção acima estiver ligada; depois, só o admin, com justificativa registrada no histórico.
 - **Dois abastecedores no mesmo veículo**: o segundo recebe "Veículo 30123 já lançado por Marcos às 21:14" e nada é duplicado.
 - **Wi-Fi caindo**: o lançamento fica numa fila no próprio celular (cabeçalho mostra "N aguardando envio") e é reenviado sozinho quando a rede volta. Reenviar não duplica.
 

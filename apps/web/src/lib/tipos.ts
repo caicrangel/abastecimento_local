@@ -78,6 +78,8 @@ export interface EstadoAtual {
   movimento: ResumoMovimento | null;
   pode_abrir: boolean;
   pode_reabrir?: boolean;
+  /** Movimento aberto do plantão em curso: o abastecedor corrige os próprios registros sem limite de minutos. */
+  corrige_no_plantao?: boolean;
   ultimo: ResumoMovimento | null;
   quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;
 }

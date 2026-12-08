@@ -240,6 +240,8 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     await patch(url, marcos, { situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia: true, roleta: 1 });
     expect((await patch(url, joana, { situacao: 'PENDENTE' })).statusCode).toBe(403);
     await prisma.movimento_veiculos.updateMany({ data: { ciencia_em: new Date(Date.now() - 11 * 60_000) } });
+    // passada a janela só vale o "corrige durante o plantão" (testado no fechamento); desligado, expira
+    await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { abastecedor_corrige_no_plantao: false } });
     const r = await patch(url, marcos, { situacao: 'PENDENTE' });
     expect(r.json().erro).toBe('JANELA_CORRECAO_EXPIRADA');
     expect((await patch(url, admin, { situacao: 'PENDENTE' })).statusCode).toBe(200);
@@ -301,6 +303,25 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     expect(r1.json().status).toBe('ABERTO');
     const aud = await prisma.auditoria.findFirst({ where: { entidade: 'movimento', acao: 'REABRIR' }, orderBy: { em: 'desc' } });
     expect(aud?.justificativa).toBe('Corrigir um lançamento');
+    // reaberto: corrige o que já mandou, mesmo passada a janela de minutos (vale o plantão inteiro)
+    expect((await get('/api/movimentos/atual', marcos)).json().corrige_no_plantao).toBe(true);
+    const lanc = await prisma.abastecimentos.findFirstOrThrow({ where: { movimento_id: m.id } });
+    const duasHoras = new Date(Date.now() - 2 * 3600_000);
+    await prisma.abastecimentos.update({ where: { id: lanc.id }, data: { registrado_em: duasHoras } });
+    await prisma.movimento_veiculos.updateMany({ where: { movimento_id: m.id, situacao: 'NAO_ABASTECIDO' }, data: { ciencia_em: duasHoras } });
+    const c1 = await patch(`/api/abastecimentos/${lanc.id}`, marcos, { diesel_l: 62 });
+    expect(c1.statusCode, c1.body).toBe(200);
+    expect(c1.json().diesel_l).toBe(62);
+    // só os próprios: marcos não desfaz a marcação da joana; joana desfaz a dela
+    expect((await patch(`/api/movimentos/${m.id}/veiculos/${vs[1].id}`, marcos, { situacao: 'PENDENTE' })).statusCode).toBe(403);
+    expect((await patch(`/api/movimentos/${m.id}/veiculos/${vs[1].id}`, joana, { situacao: 'PENDENTE' })).statusCode).toBe(200);
+    const re = await patch(`/api/movimentos/${m.id}/veiculos/${vs[1].id}`, joana, { situacao: 'NAO_ABASTECIDO', roleta: 3, motivo_id: motivoId, ciencia: true });
+    expect(re.statusCode, re.body).toBe(200);
+    // com a opção desligada, volta a valer só a janela de minutos
+    await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { abastecedor_corrige_no_plantao: false } });
+    expect((await get('/api/movimentos/atual', marcos)).json().corrige_no_plantao).toBe(false);
+    expect((await patch(`/api/abastecimentos/${lanc.id}`, marcos, { diesel_l: 63 })).json().erro).toBe('JANELA_CORRECAO_EXPIRADA');
+    await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { abastecedor_corrige_no_plantao: true } });
     expect((await post(`/api/movimentos/${m.id}/fechar`, marcos)).statusCode).toBe(200);
 
     // plantão já terminou (movimento de outro dia): só o admin

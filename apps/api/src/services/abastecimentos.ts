@@ -6,7 +6,7 @@ import { obterConfig } from '../lib/config';
 import { AppError, erro, isUniqueViolation } from '../lib/erros';
 import { apagarFoto, salvarFoto } from '../lib/fotos';
 import { isoData, num } from '../lib/util';
-import { exigirMovimentoAberto, fuso, processarLeitura, type DadosLeitura } from './movimentos';
+import { exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
 
 export interface EntradaLancamento extends DadosLeitura {
   client_uuid: string;
@@ -207,8 +207,8 @@ export async function corrigir(
       if (a.usuario_id !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode corrigir os seus lançamentos.');
       if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
       const min = (Date.now() - a.registrado_em.getTime()) / 60_000;
-      if (min > cfg.janela_correcao_min) {
-        throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min. Peça a correção ao administrador.`);
+      if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(a.movimento.data_referencia))) {
+        throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min e o plantão já terminou. Peça a correção ao administrador.`);
       }
     } else if (!e.justificativa || e.justificativa.trim().length < 3) {
       throw erro(400, 'VALIDACAO', 'Informe a justificativa da correção.', { campos: { justificativa: 'Obrigatória' } });

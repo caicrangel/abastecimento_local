@@ -46,7 +46,8 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
 
   const lista = q.data?.abastecimentos ?? [];
   const janela = q.data?.janela_correcao_min ?? config.janela_correcao_min;
-  const dentro = (iso: string) => (Date.now() - new Date(iso).getTime()) / 60_000 <= janela;
+  const noPlantao = !!estado.data?.corrige_no_plantao;
+  const dentro = (iso: string) => noPlantao || (Date.now() - new Date(iso).getTime()) / 60_000 <= janela;
   const aberto_ = estado.data?.movimento?.status === 'ABERTO';
   const totDiesel = lista.reduce((s, a) => s + a.diesel_l, 0);
   const totArla = lista.reduce((s, a) => s + (a.arla_l ?? 0), 0);

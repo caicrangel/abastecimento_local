@@ -9,6 +9,8 @@ test('abastecedor reabre o movimento fechado ainda no plantão e fecha de novo',
   await garantirMovimento(admin);
   const estado = await (await admin.request.get('/api/movimentos/atual')).json();
   const movId = estado.movimento.id as string;
+  // janela de minutos zerada: a correção só pode vir da regra "corrige durante o plantão"
+  expect((await admin.request.put('/api/configuracoes', { data: { janela_correcao_min: 0 } })).ok()).toBeTruthy();
   // resolve o que faltar: marca os pendentes como não abastecidos (sem roleta = "não consegui ler")
   const pend = (estado.quadro.itens as { veiculo_id: string; situacao: string; na_lista: boolean; }[]).filter((i) => i.na_lista && i.situacao === 'PENDENTE');
   const motivos = (await (await admin.request.get('/api/configuracoes/publico')).json()).motivos as { id: string }[];
@@ -31,4 +33,15 @@ test('abastecedor reabre o movimento fechado ainda no plantão e fecha de novo',
   await expect(page.getByTestId('toast')).toContainText('reaberto');
   await expect(page.getByTestId('cabecalho-movimento')).toContainText('Aberto');
   await expect(page.getByTestId('btn-reabrir-plantao')).toHaveCount(0);
+
+  // reaberto: corrige um lançamento que já tinha mandado
+  await page.goto('/meus');
+  const lista = page.getByTestId('meus-lista');
+  await expect(lista).toBeVisible();
+  await lista.getByRole('button', { name: 'Corrigir' }).first().click();
+  await page.getByTestId('btn-corrigir').click();
+  await page.getByTestId('corrigir-diesel').fill('77');
+  await page.getByTestId('salvar-correcao').click();
+  await expect(page.getByTestId('toast').last()).toContainText(/corrig/i);
+  await expect(lista).toContainText('77');
 });

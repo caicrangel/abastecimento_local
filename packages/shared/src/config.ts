@@ -45,6 +45,8 @@ export const configSchema = z.object({
   fechamento_automatico: z.boolean(),
   /** abastecedor pode reabrir o movimento fechado enquanto o plantão dele não terminou */
   abastecedor_reabre_no_plantao: z.boolean(),
+  /** Durante o plantão em curso, o abastecedor corrige os próprios lançamentos sem limite de tempo. */
+  abastecedor_corrige_no_plantao: z.boolean(),
   // ---- Limites
   janela_correcao_min: z.number().int().min(0).max(240),
   roleta_salto_max: z.number().int().min(1).max(1_000_000),
@@ -104,6 +106,7 @@ export const CONFIG_PADRAO: Config = {
   abertura_automatica: false,
   fechamento_automatico: true,
   abastecedor_reabre_no_plantao: true,
+  abastecedor_corrige_no_plantao: true,
   janela_correcao_min: 10,
   roleta_salto_max: 3000,
   diesel_alto_pct: 95,
@@ -166,6 +169,7 @@ export type ConfigPublica = Pick<
   | 'movimento_hora_inicio'
   | 'movimento_hora_fim'
   | 'abastecedor_reabre_no_plantao'
+  | 'abastecedor_corrige_no_plantao'
   | 'janela_correcao_min'
   | 'roleta_salto_max'
   | 'diesel_alto_pct'
@@ -183,12 +187,12 @@ export type ConfigPublica = Pick<
 
 export function configPublica(c: Config): ConfigPublica {
   const {
-    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
+    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, foto_lado_max_px, foto_qualidade, aparencia,
   } = c;
   return {
-    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
+    movimento_hora_inicio, movimento_hora_fim, abastecedor_reabre_no_plantao, abastecedor_corrige_no_plantao, janela_correcao_min, roleta_salto_max, diesel_alto_pct,
     atalhos_arla, pedir_km, exigir_foto, confirmar_antes_de_salvar, fila_offline, intervalo_atualizacao_s,
     motivos_roleta_nao_lida, foto_lado_max_px, foto_qualidade, aparencia,
   };

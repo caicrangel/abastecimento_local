@@ -340,7 +340,7 @@ function ReabrirNoPlantao({ movimentoId, data, ate }: { movimentoId: string; dat
   const m = useMutation({
     mutationFn: () => api(`/api/movimentos/${movimentoId}/reabrir`, { method: 'POST', json: { justificativa: motivo.trim() } }),
     onSuccess: () => {
-      toast('Movimento reaberto', 'sucesso');
+      toast('Movimento reaberto: toque num veículo ou em Resumo › Meus lançamentos para corrigir', 'sucesso');
       setAberto(false);
       setMotivo('');
       qc.invalidateQueries();

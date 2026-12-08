@@ -19,6 +19,17 @@ import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
 
 export const fuso = () => env.TZ;
 
+/**
+ * O abastecedor pode corrigir os próprios lançamentos/marcações fora da janela de minutos
+ * enquanto o movimento é o do plantão em curso (e a opção está ligada).
+ */
+export async function noPlantaoAtual(dataReferencia: Date | string) {
+  const cfg = await obterConfig();
+  if (!cfg.abastecedor_corrige_no_plantao) return false;
+  const d = typeof dataReferencia === 'string' ? dataReferencia : isoData(dataReferencia);
+  return d === (await dataRefAgora());
+}
+
 export async function dataRefAgora(agora = new Date()) {
   const c = await obterConfig();
   return dataReferencia(agora, c.movimento_hora_fim, fuso());
@@ -308,7 +319,7 @@ export async function desfazerMarcacao(movimentoId: string, veiculoId: string, u
     if (usuario.perfil !== 'ADMIN') {
       if (linha.ciencia_por !== usuario.id) throw erro(403, 'SEM_PERMISSAO', 'Você só pode desfazer as suas marcações.');
       const min = (Date.now() - (linha.ciencia_em?.getTime() ?? 0)) / 60_000;
-      if (min > cfg.janela_correcao_min) {
+      if (min > cfg.janela_correcao_min && !(await noPlantaoAtual(m.data_referencia))) {
         throw erro(403, 'JANELA_CORRECAO_EXPIRADA', `Passaram mais de ${cfg.janela_correcao_min} min. Peça ao administrador.`);
       }
     }
@@ -613,6 +624,8 @@ export async function estadoAtual(usuarioId: string | null) {
     movimento: movimento ? { ...movimento, atrasado: movimento.status === 'ABERTO' && movimento.data_referencia < dataRef } : null,
     pode_abrir: !aberto && !movimento,
     // abastecedor reabre só o movimento do plantão em curso (o admin reabre qualquer um, em Movimento)
+    // o abastecedor corrige/desfaz os próprios registros sem limite de minutos enquanto durar o plantão
+    corrige_no_plantao: !!movimento && movimento.status === 'ABERTO' && movimento.data_referencia === dataRef && (await obterConfig()).abastecedor_corrige_no_plantao,
     pode_reabrir:
       !!movimento && movimento.status === 'FECHADO' && !aberto && movimento.data_referencia === dataRef && (await obterConfig()).abastecedor_reabre_no_plantao,
     ultimo,

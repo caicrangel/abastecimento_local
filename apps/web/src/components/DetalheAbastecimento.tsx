@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
+import { useEstado } from '../lib/dados';
 import type { Abastecimento } from '../lib/tipos';
 import { Flags } from './AcoesVeiculo';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraVazia, type EstadoLeitura } from './Campos';
@@ -18,12 +19,15 @@ const ROTULO_ACAO: Record<string, string> = {
 
 export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
   const { admin, usuario, config } = useApp();
+  const estado = useEstado();
   const q = useQuery({ queryKey: ['abastecimento', id], queryFn: () => api<Abastecimento>(`/api/abastecimentos/${id}`) });
   const [modo, setModo] = useState<'ver' | 'corrigir' | 'excluir'>('ver');
   const [fotoGrande, setFotoGrande] = useState(false);
   const a = q.data;
   const minutos = a ? (Date.now() - new Date(a.registrado_em).getTime()) / 60_000 : 0;
-  const proprioNaJanela = !!a && a.usuario_id === usuario?.id && minutos <= config.janela_correcao_min && a.movimento_status === 'ABERTO';
+  // no plantão em curso (movimento aberto/reaberto) o abastecedor corrige os seus sem limite de minutos
+  const noPlantao = !!a && !!estado.data?.corrige_no_plantao && estado.data.movimento?.id === a.movimento_id;
+  const proprioNaJanela = !!a && a.usuario_id === usuario?.id && a.movimento_status === 'ABERTO' && (minutos <= config.janela_correcao_min || noPlantao);
   const podeCorrigir = admin || proprioNaJanela;
 
   return (
@@ -82,7 +86,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
               {podeCorrigir ? (
                 <button className="btn btn-soft flex-1" onClick={() => setModo('corrigir')} data-testid="btn-corrigir"><IcLapis /> Corrigir</button>
               ) : (
-                <span className="btn btn-soft flex-1 opacity-60 cursor-default"><IcCadeado /> Correção só pelo admin</span>
+                <span className="btn btn-soft flex-1 opacity-60 cursor-default"><IcCadeado /> {a.usuario_id === usuario?.id && a.movimento_status !== 'ABERTO' ? 'Movimento fechado' : 'Correção só pelo admin'}</span>
               )}
               {admin && <button className="btn btn-ghost text-bad" onClick={() => setModo('excluir')}><IcLixo /> Excluir</button>}
             </div>
