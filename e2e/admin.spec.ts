@@ -27,3 +27,21 @@ test('admin: fechar com pendentes é recusado e mostra a lista', async ({ page }
   const corpo = await resp.json();
   expect(JSON.stringify(corpo)).toMatch(/pendente|falta/i);
 });
+
+test('admin: exclui um movimento com justificativa e confirmação da data', async ({ page }) => {
+  await entrar(page, 'admin', 'admin123');
+  const lista = (await (await page.request.get('/api/movimentos')).json()) as { id: string; data_referencia: string; status: string }[];
+  const alvo = lista.filter((m) => m.status === 'FECHADO').at(-1)!; // o mais antigo
+  const [, mes, d] = alvo.data_referencia.split('-');
+  await page.goto(`/movimento?id=${alvo.id}`);
+  await page.getByTestId('admin-excluir').click();
+  const conf = page.getByTestId('confirmar-excluir');
+  await page.getByTestId('just-excluir').fill('Movimento de teste');
+  await expect(conf).toBeDisabled();
+  await page.getByTestId('conf-excluir').fill(`${d}/${mes}`);
+  await expect(conf).toBeEnabled();
+  await conf.click();
+  await expect(page.getByTestId('toast').last()).toContainText('excluído');
+  const depois = (await (await page.request.get('/api/movimentos')).json()) as { id: string }[];
+  expect(depois.some((m) => m.id === alvo.id)).toBe(false);
+});

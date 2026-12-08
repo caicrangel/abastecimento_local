@@ -8,7 +8,7 @@ import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
 import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
-import { IcBomba, IcCheck, IcDesfazer } from '../components/Icones';
+import { IcBomba, IcCheck, IcDesfazer, IcLixo } from '../components/Icones';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { FecharMovimento, ResumoUltimo } from './PainelAbastecedor';
@@ -37,6 +37,9 @@ export function Movimento() {
   const [fechar, setFechar] = useState(false);
   const [reabrir, setReabrir] = useState(false);
   const [just, setJust] = useState('');
+  const [excluir, setExcluir] = useState(false);
+  const [justExc, setJustExc] = useState('');
+  const [confDataExc, setConfDataExc] = useState('');
 
   const abrir = useMutation({
     mutationFn: () => api('/api/movimentos/abrir', { method: 'POST' }),
@@ -46,6 +49,16 @@ export function Movimento() {
   const reabrirM = useMutation({
     mutationFn: () => api(`/api/movimentos/${selId}/reabrir`, { method: 'POST', json: { justificativa: just } }),
     onSuccess: () => { toast('Movimento reaberto', 'sucesso'); setReabrir(false); setJust(''); qc.invalidateQueries(); },
+    onError: (e) => toast(mensagemErro(e), 'erro'),
+  });
+  const excluirM = useMutation({
+    mutationFn: () => api<{ data_referencia: string; abastecimentos: number }>(`/api/movimentos/${selId}`, { method: 'DELETE', json: { justificativa: justExc } }),
+    onSuccess: (r) => {
+      toast(`Movimento de ${formatDataBR(r.data_referencia)} excluído`, 'sucesso');
+      setExcluir(false); setJustExc(''); setConfDataExc('');
+      setParams({});
+      qc.invalidateQueries();
+    },
     onError: (e) => toast(mensagemErro(e), 'erro'),
   });
   const desfazer = useMutation({
@@ -106,6 +119,7 @@ export function Movimento() {
               ) : (
                 <button className="btn btn-ghost" onClick={() => setReabrir(true)} data-testid="admin-reabrir"><IcDesfazer /> Reabrir</button>
               )}
+              <button className="btn btn-ghost text-bad" onClick={() => setExcluir(true)} data-testid="admin-excluir"><IcLixo /> Excluir</button>
             </div>
           </section>
 
@@ -199,6 +213,24 @@ export function Movimento() {
       {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
       {fechar && estadoParaFechar && (
         <FecharMovimento e={estadoParaFechar} aoFechar={() => setFechar(false)} aoAbrirVeiculo={(i) => { setFechar(false); setAtivo({ item: i, nao: false }); }} aoConcluir={() => setFechar(false)} />
+      )}
+      {m && (
+        <Sheet aberto={excluir} aoFechar={() => setExcluir(false)} titulo={`Excluir movimento de ${formatDataBR(m.data_referencia)}`} id="excluir-movimento">
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); excluirM.mutate(); }}>
+            <p className="rounded-xl bg-bad/10 p-3 text-sm">
+              <b>Não tem volta.</b> Apaga o movimento inteiro: <b>{m.abastecidos}</b> abastecimento(s) com as fotos, <b>{m.nao_abastecidos}</b> marcação(ões) de não abastecido e as leituras de roleta dele.
+              A próxima leitura de cada veículo passa a contar a partir da anterior a este dia. Fica registrado na auditoria (quem, quando, justificativa e os totais).
+            </p>
+            {aberto && <p className="text-sm text-muted">Ele está aberto: depois de excluir, dá para iniciar o movimento do dia de novo.</p>}
+            <label className="campo-label" htmlFor="just-excluir">Justificativa</label>
+            <input id="just-excluir" className="input" value={justExc} onChange={(e) => setJustExc(e.target.value)} minLength={3} required placeholder="Ex.: aberto por engano" data-testid="just-excluir" />
+            <label className="campo-label" htmlFor="conf-excluir">Para confirmar, digite a data <b>{formatDataBR(m.data_referencia)}</b></label>
+            <input id="conf-excluir" className="input num" inputMode="numeric" value={confDataExc} onChange={(e) => setConfDataExc(e.target.value)} placeholder={formatDataBR(m.data_referencia)} data-testid="conf-excluir" />
+            <button className="btn btn-bad" disabled={justExc.trim().length < 3 || confDataExc.trim() !== formatDataBR(m.data_referencia) || excluirM.isPending} data-testid="confirmar-excluir">
+              <IcLixo /> Excluir movimento
+            </button>
+          </form>
+        </Sheet>
       )}
       <Sheet aberto={reabrir} aoFechar={() => setReabrir(false)} titulo="Reabrir movimento" id="reabrir">
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); reabrirM.mutate(); }}>

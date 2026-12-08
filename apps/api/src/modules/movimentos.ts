@@ -19,6 +19,7 @@ import {
   ultimasLeituras,
   estaAtrasado,
   movimentosFechados,
+  excluirMovimento,
 } from '../services/movimentos';
 import { ordenarNumero } from '../lib/util';
 
@@ -68,6 +69,13 @@ export async function movimentosRotas(app: FastifyInstance) {
     const u = usuarioDe(req);
     const m = await reabrirMovimento(req.params.id, u.id, justificativa, u.perfil === 'ADMIN');
     return resumoMovimento(m);
+  });
+
+  // admin: exclui o movimento inteiro (lançamentos, marcações e fotos); a justificativa vai para a auditoria
+  app.delete<{ Params: { id: string } }>('/api/movimentos/:id', { config: { admin: true } }, async (req) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
+    const { justificativa } = justificativaSchema.parse(req.body);
+    return excluirMovimento(req.params.id, usuarioDe(req).id, justificativa);
   });
 
   app.get<{ Params: { id: string } }>('/api/movimentos/:id/veiculos', { config: { admin: true } }, async (req) => {

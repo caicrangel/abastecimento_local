@@ -15,6 +15,7 @@ import {
 import { prisma, type Tx } from '../db';
 import { env } from '../env';
 import { auditar } from '../lib/auditoria';
+import { apagarFoto } from '../lib/fotos';
 import { obterConfig } from '../lib/config';
 import { erro, isUniqueViolation } from '../lib/erros';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
@@ -263,6 +264,79 @@ export async function reabrirMovimento(movimentoId: string, usuarioId: string, j
     });
     return tx.movimentos.findUniqueOrThrow({ where: { id: m.id } });
   });
+}
+
+/**
+ * Admin exclui um movimento inteiro (aberto ou fechado): marcações, lançamentos e fotos.
+ * A leitura da roleta seguinte de cada veículo é recalculada contra a leitura de antes,
+ * para os passageiros não ficarem errados. Tudo vai para a auditoria (com totais).
+ */
+export async function excluirMovimento(movimentoId: string, usuarioId: string, justificativa: string) {
+  const cfg = await obterConfig();
+  const fotos: string[] = [];
+  const r = await prisma.$transaction(async (tx) => {
+    const m = await tx.movimentos.findUnique({ where: { id: movimentoId } });
+    if (!m) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
+    const lancs = await tx.abastecimentos.findMany({ where: { movimento_id: m.id }, select: { foto_path: true, diesel_l: true } });
+    const linhas = await tx.movimento_veiculos.count({ where: { movimento_id: m.id } });
+    const naoAbast = await tx.movimento_veiculos.count({ where: { movimento_id: m.id, situacao: 'NAO_ABASTECIDO' } });
+    fotos.push(...lancs.map((a) => a.foto_path));
+    await tx.movimentos.delete({ where: { id: m.id } }); // cascata: movimento_veiculos e abastecimentos
+    const dataIso = isoData(m.data_referencia)!;
+    const recalculadas = await recalcularLeiturasApos(tx, dataIso, cfg.roleta_salto_max);
+    await auditar(tx, {
+      entidade: 'movimento',
+      entidade_id: m.id,
+      acao: 'EXCLUIR',
+      antes: {
+        data_referencia: dataIso,
+        status: m.status,
+        aberto_por: m.aberto_por,
+        aberto_em: m.aberto_em,
+        fechado_por: m.fechado_por,
+        fechado_em: m.fechado_em,
+        veiculos: linhas,
+        abastecimentos: lancs.length,
+        nao_abastecidos: naoAbast,
+        diesel_l: lancs.reduce((t, a) => t + Number(a.diesel_l), 0),
+      },
+      depois: { leituras_recalculadas: recalculadas },
+      justificativa,
+      usuario_id: usuarioId,
+    });
+    return { data_referencia: dataIso, abastecimentos: lancs.length, leituras_recalculadas: recalculadas };
+  });
+  for (const f of fotos) await apagarFoto(f);
+  return r;
+}
+
+/** Para cada veículo, recalcula a primeira leitura de roleta depois de `dataIso` (a anterior pode ter mudado). */
+async function recalcularLeiturasApos(tx: Tx, dataIso: string, saltoMax: number) {
+  const depois = await tx.movimento_veiculos.findMany({
+    where: { roleta: { not: null }, movimento: { data_referencia: { gt: dataDB(dataIso) } } },
+    orderBy: { movimento: { data_referencia: 'asc' } },
+    select: { id: true, veiculo_id: true, roleta: true, movimento: { select: { data_referencia: true } } },
+  });
+  const vistos = new Set<string>();
+  let n = 0;
+  for (const l of depois) {
+    if (vistos.has(l.veiculo_id)) continue;
+    vistos.add(l.veiculo_id);
+    const data = isoData(l.movimento.data_referencia)!;
+    const ant = await leituraAnterior(tx, l.veiculo_id, data);
+    const c = calcularLeitura({ roleta: Number(l.roleta), anterior: ant, movimentosEntre: ant?.movimentosEntre, saltoMax, confirma: true });
+    await tx.movimento_veiculos.update({
+      where: { id: l.id },
+      data: {
+        roleta_anterior: c.roleta_anterior === null ? null : BigInt(c.roleta_anterior),
+        passageiros: c.passageiros,
+        movimentos_acumulados: c.movimentos_acumulados,
+        roleta_flags: c.flags,
+      },
+    });
+    n++;
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------ NÃO ABASTECIDO (RN-09)

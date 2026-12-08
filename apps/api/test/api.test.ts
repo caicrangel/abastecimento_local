@@ -486,6 +486,47 @@ describe('admin: correção, exclusão, dashboard e relatórios', () => {
     expect(c2.json().extras).toEqual({ nivel_oleo: 'Completado' });
   });
 
+  it('admin exclui um movimento: some com lançamentos e fotos, recalcula a roleta seguinte e audita', async () => {
+    const [v] = await criarVeiculos(1);
+    const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });
+    const criar = async (data: string, roleta: bigint, anterior: bigint | null) => {
+      const m = await prisma.movimentos.create({ data: { data_referencia: dataDB(data), status: 'FECHADO', aberto_em: new Date(`${data}T21:00:00Z`), aberto_por: u.id, fechado_por: u.id, fechado_em: new Date(`${data}T23:00:00Z`) } });
+      await prisma.movimento_veiculos.create({ data: { movimento_id: m.id, veiculo_id: v.id, situacao: 'NAO_ABASTECIDO', motivo_id: motivoId, ciencia_por: u.id, ciencia_em: new Date(), roleta, roleta_anterior: anterior, passageiros: anterior === null ? null : Number(roleta - anterior), movimentos_acumulados: 1 } });
+      return m;
+    };
+    await criar('2026-01-10', 1000n, null);
+    const meio = await criar('2026-01-11', 1100n, 1000n);
+    const fim = await criar('2026-01-12', 1250n, 1100n);
+    // o do meio tem um lançamento com foto
+    await abrir();
+    const l = (await lancar(app, marcos, { veiculo_id: v.id, roleta: 1300, arla_l: 0, diesel_l: 50, confirma_leitura: true })).json();
+    const foto = (await prisma.abastecimentos.findUniqueOrThrow({ where: { id: l.id } })).foto_path;
+    await prisma.abastecimentos.update({ where: { id: l.id }, data: { movimento_id: meio.id } });
+
+    const del = (id: string, cookie: string, payload: object) => app.inject({ method: 'DELETE', url: `/api/movimentos/${id}`, headers: { cookie }, payload });
+    expect((await del(meio.id, marcos, { justificativa: 'teste' })).statusCode).toBe(403);
+    expect((await del(meio.id, admin, { justificativa: '' })).statusCode).toBe(400);
+    const r = await del(meio.id, admin, { justificativa: 'Aberto por engano' });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toMatchObject({ data_referencia: '2026-01-11', abastecimentos: 1, leituras_recalculadas: 1 });
+    expect(await prisma.movimentos.findUnique({ where: { id: meio.id } })).toBeNull();
+    expect(await prisma.abastecimentos.findUnique({ where: { id: l.id } })).toBeNull();
+    const { existsSync } = await import('node:fs');
+    const { caminhoAbsoluto } = await import('../src/lib/fotos');
+    expect(existsSync(caminhoAbsoluto(foto))).toBe(false);
+    // a leitura de 12/01 passa a contar desde 10/01 (o 11 não existe mais): 250 passageiros
+    const linhaFim = await prisma.movimento_veiculos.findFirstOrThrow({ where: { movimento_id: fim.id } });
+    expect(linhaFim).toMatchObject({ roleta_anterior: 1000n, passageiros: 250, movimentos_acumulados: 1 });
+    const aud = await prisma.auditoria.findFirstOrThrow({ where: { entidade_id: meio.id, acao: 'EXCLUIR' } });
+    expect(aud.justificativa).toBe('Aberto por engano');
+    expect(aud.antes).toMatchObject({ data_referencia: '2026-01-11', abastecimentos: 1 });
+    expect((await del(meio.id, admin, { justificativa: 'de novo' })).statusCode).toBe(404);
+    // excluir o aberto de hoje libera abrir de novo
+    const atual = (await get('/api/movimentos/atual', admin)).json();
+    expect((await del(atual.movimento.id, admin, { justificativa: 'Aberto por engano' })).statusCode).toBe(200);
+    expect((await get('/api/movimentos/atual', marcos)).json()).toMatchObject({ movimento: null, pode_abrir: true });
+  });
+
   it('troca a foto do lançamento: abastecedor (os seus) e admin (com justificativa)', async () => {
     const [v] = await criarVeiculos(1);
     await abrir();
