@@ -20,6 +20,7 @@ import {
   estaAtrasado,
   movimentosFechados,
   excluirMovimento,
+  cancelarMovimento,
 } from '../services/movimentos';
 import { ordenarNumero } from '../lib/util';
 
@@ -81,6 +82,12 @@ export async function movimentosRotas(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/movimentos/:id/fechar', async (req) => {
     const m = await fecharMovimento(req.params.id, usuarioDe(req).id);
     return resumoMovimento(m);
+  });
+
+  // cancelar movimento aberto por engano (nenhum veículo preenchido): quem iniciou ou o admin
+  app.post<{ Params: { id: string } }>('/api/movimentos/:id/cancelar', async (req) => {
+    if (!z.string().uuid().safeParse(req.params.id).success) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
+    return cancelarMovimento(req.params.id, usuarioDe(req));
   });
 
   // admin reabre qualquer movimento; abastecedor só o último, se ele iniciou ou fechou (e a opção estiver ligada)

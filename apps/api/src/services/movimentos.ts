@@ -271,6 +271,44 @@ export async function reabrirMovimento(movimentoId: string, usuarioId: string, j
  * A leitura da roleta seguinte de cada veículo é recalculada contra a leitura de antes,
  * para os passageiros não ficarem errados. Tudo vai para a auditoria (com totais).
  */
+/** Movimento aberto sem nenhum veículo preenchido (nada lançado, marcado ou lido). */
+export async function movimentoVazio(tx: Tx, movimentoId: string) {
+  const [lanc, marcados] = await Promise.all([
+    tx.abastecimentos.count({ where: { movimento_id: movimentoId } }),
+    tx.movimento_veiculos.count({ where: { movimento_id: movimentoId, OR: [{ situacao: { not: 'PENDENTE' } }, { roleta: { not: null } }] } }),
+  ]);
+  return lanc === 0 && marcados === 0;
+}
+
+/**
+ * Cancelar (abortar) um movimento aberto por engano: só enquanto nenhum veículo foi preenchido.
+ * Quem iniciou (ou o admin). Preenchido um veículo, o movimento tem que ser concluído.
+ */
+export async function cancelarMovimento(movimentoId: string, usuario: { id: string; perfil: string }) {
+  return prisma.$transaction(async (tx) => {
+    const m = await tx.movimentos.findUnique({ where: { id: movimentoId } });
+    if (!m) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
+    if (m.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'Só dá para cancelar um movimento aberto.');
+    if (usuario.perfil !== 'ADMIN' && m.aberto_por !== usuario.id)
+      throw erro(403, 'SEM_PERMISSAO', 'Só quem iniciou o movimento (ou o administrador) pode cancelar.');
+    if (!(await movimentoVazio(tx, m.id)))
+      throw erro(409, 'MOVIMENTO_COM_DADOS', 'Já tem veículo preenchido neste movimento: ele não pode ser cancelado, conclua os que faltam e feche.');
+    // reaberto depois de fechado também não se cancela (já foi concluído uma vez)
+    const reaberto = await tx.auditoria.count({ where: { entidade: 'movimento', entidade_id: m.id, acao: 'REABRIR' } });
+    if (reaberto) throw erro(409, 'MOVIMENTO_COM_DADOS', 'Este movimento já foi fechado e reaberto: não pode ser cancelado.');
+    await tx.movimentos.delete({ where: { id: m.id } });
+    const dataIso = isoData(m.data_referencia)!;
+    await auditar(tx, {
+      entidade: 'movimento',
+      entidade_id: m.id,
+      acao: 'CANCELAR',
+      antes: { data_referencia: dataIso, aberto_por: m.aberto_por, aberto_em: m.aberto_em },
+      usuario_id: usuario.id,
+    });
+    return { data_referencia: dataIso };
+  });
+}
+
 export async function excluirMovimento(movimentoId: string, usuarioId: string, justificativa: string) {
   const cfg = await obterConfig();
   const fotos: string[] = [];
@@ -742,6 +780,10 @@ export async function estadoAtual(usuarioId: string | null) {
     pode_abrir: !aberto && !deHoje,
     /** o movimento de hoje já foi feito (fechado): o próximo só amanhã, ou reabrindo este */
     hoje_feito: deHoje ? { id: deHoje.id, fechado_por_nome: deHoje.fechador?.nome ?? null, fechado_em: deHoje.fechado_em } : null,
+    // aberto por engano: quem iniciou pode cancelar enquanto nenhum veículo foi preenchido
+    pode_cancelar:
+      !!aberto && !!usuarioId && aberto.aberto_por === usuarioId && (await movimentoVazio(prisma, aberto.id)) &&
+      !(await prisma.auditoria.count({ where: { entidade: 'movimento', entidade_id: aberto.id, acao: 'REABRIR' } })),
     // o abastecedor corrige/desfaz os próprios registros sem limite de minutos enquanto o movimento estiver aberto
     corrige_no_plantao: !!movimento && movimento.status === 'ABERTO' && (await obterConfig()).abastecedor_corrige_no_plantao,
     ultimo,

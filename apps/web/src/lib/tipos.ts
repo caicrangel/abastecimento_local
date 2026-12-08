@@ -79,6 +79,8 @@ export interface EstadoAtual {
   movimento: ResumoMovimento | null;
   pode_abrir: boolean;
   pode_reabrir?: boolean;
+  /** aberto por engano: quem iniciou cancela enquanto nenhum veículo foi preenchido */
+  pode_cancelar?: boolean;
   /** O movimento de hoje já foi feito (fechado): o próximo só no dia seguinte, ou reabrindo este. */
   hoje_feito?: { id: string; fechado_por_nome: string | null; fechado_em: string | null } | null;
   /** Movimento aberto: o abastecedor corrige os próprios registros sem limite de minutos. */

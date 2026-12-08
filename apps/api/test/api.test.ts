@@ -429,6 +429,25 @@ describe('NÃO ABASTECIDO, lote e fechamento', () => {
     expect((await post(`/api/movimentos/${m.id}/reabrir`, admin, { justificativa: 'Faltou lançar o 30102' })).statusCode).toBe(200);
   });
 
+  it('cancelar movimento aberto por engano: só quem iniciou e só sem nenhum veículo preenchido', async () => {
+    const [v] = await criarVeiculos(2);
+    const m = await abrir(marcos);
+    expect((await get('/api/movimentos/atual', marcos)).json().pode_cancelar).toBe(true);
+    expect((await get('/api/movimentos/atual', joana)).json().pode_cancelar).toBe(false);
+    expect((await post(`/api/movimentos/${m.id}/cancelar`, joana)).json().erro).toBe('SEM_PERMISSAO');
+    const r = await post(`/api/movimentos/${m.id}/cancelar`, marcos);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await prisma.movimentos.findUnique({ where: { id: m.id } })).toBeNull();
+    expect(await prisma.auditoria.findFirst({ where: { entidade_id: m.id, acao: 'CANCELAR' } })).not.toBeNull();
+    expect((await get('/api/movimentos/atual', marcos)).json()).toMatchObject({ movimento: null, pode_abrir: true });
+    // com um veículo preenchido, não cancela mais
+    const m2 = await abrir(marcos);
+    await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0, diesel_l: 50 });
+    expect((await get('/api/movimentos/atual', marcos)).json().pode_cancelar).toBe(false);
+    expect((await post(`/api/movimentos/${m2.id}/cancelar`, marcos)).json().erro).toBe('MOVIMENTO_COM_DADOS');
+    expect((await post(`/api/movimentos/${m2.id}/cancelar`, admin)).json().erro).toBe('MOVIMENTO_COM_DADOS');
+  });
+
   it('passa da meia-noite e de um operador para o outro: só fecha com tudo conferido; depois abre o de hoje', async () => {
     const [v] = await criarVeiculos(1);
     const u = await prisma.usuarios.findUniqueOrThrow({ where: { login: 'marcos' } });

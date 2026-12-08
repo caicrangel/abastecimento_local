@@ -7,7 +7,7 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
-import { IcAlerta, IcBomba, IcCheck, IcSelecao } from '../components/Icones';
+import { IcAlerta, IcBomba, IcCheck, IcSelecao, IcX } from '../components/Icones';
 import { LoteSheet } from '../components/LoteSheet';
 import { Progresso } from '../components/Progresso';
 import { LegendaQuadro, Quadro } from '../components/Quadro';
@@ -183,6 +183,7 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
           <p className="font-semibold">Este é o movimento de {formatDataBR(mov.data_referencia)}, aberto às {formatHoraBR(mov.aberto_em)} e ainda não fechado. Confira os que faltam e feche-o para abrir o próximo.</p>
         </div>
       )}
+      {aberto && e.pode_cancelar && <CancelarMovimento movimentoId={mov.id} data={mov.data_referencia} />}
       <section className="flex flex-col gap-2">
         <Progresso r={r} />
         {aberto ? (
@@ -286,6 +287,45 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
         />
       )}
     </div>
+  );
+}
+
+/** Iniciado por engano: dá para cancelar enquanto nenhum veículo foi preenchido (some do sistema). */
+function CancelarMovimento({ movimentoId, data }: { movimentoId: string; data: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [conf, setConf] = useState(false);
+  const m = useMutation({
+    mutationFn: () => api(`/api/movimentos/${movimentoId}/cancelar`, { method: 'POST' }),
+    onSuccess: () => {
+      toast(`Movimento de ${formatDataBR(data)} cancelado`, 'info');
+      setConf(false);
+      qc.invalidateQueries();
+    },
+    onError: (err) => {
+      toast(mensagemErro(err), 'erro');
+      setConf(false);
+      qc.invalidateQueries();
+    },
+  });
+  return (
+    <>
+      <div className="card card-pad flex flex-wrap items-center gap-3" data-testid="aviso-cancelar">
+        <p className="flex-1 min-w-56 text-sm text-muted">
+          Iniciou por engano? Enquanto <b className="text-fg">nenhum veículo</b> for preenchido, dá para cancelar este movimento. Depois do primeiro lançamento ou marcação, ele precisa ser concluído.
+        </p>
+        <button className="btn btn-ghost text-bad" onClick={() => setConf(true)} data-testid="btn-cancelar-movimento"><IcX /> Cancelar movimento</button>
+      </div>
+      <Sheet aberto={conf} aoFechar={() => setConf(false)} titulo={`Cancelar o movimento de ${formatDataBR(data)}?`} id="cancelar-movimento">
+        <div className="flex flex-col gap-3">
+          <p>O movimento some e o Painel volta para <b>Iniciar movimento</b>. Nenhum veículo foi preenchido, então nada se perde. O cancelamento fica registrado na auditoria.</p>
+          <div className="flex gap-2">
+            <button className="btn btn-soft flex-1" onClick={() => setConf(false)}>Voltar</button>
+            <button className="btn btn-bad flex-1" disabled={m.isPending} onClick={() => m.mutate()} data-testid="confirmar-cancelar-movimento">Cancelar movimento</button>
+          </div>
+        </div>
+      </Sheet>
+    </>
   );
 }
 
