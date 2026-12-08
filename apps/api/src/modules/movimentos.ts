@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { justificativaSchema, loteSchema, marcacaoSchema, SITUACOES } from '@cbh/shared';
+import { justificativaSchema, limitesFiltro, loteSchema, marcacaoSchema, RE_DATA_OU_DATAHORA, SITUACOES, temHora } from '@cbh/shared';
+import { env } from '../env';
 import { prisma } from '../db';
 import { erro } from '../lib/erros';
 import { dataDB, num } from '../lib/util';
@@ -34,13 +35,21 @@ export async function movimentosRotas(app: FastifyInstance) {
 
   // lista com filtros (admin e conferente): período, status e operador que iniciou ou fechou
   app.get('/api/movimentos', { config: { admin: true, leitura: true } }, async (req) => {
-    const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    // data ("2026-12-07") ou data e hora ("2026-12-07T17:00"): com hora, filtra pelo início do movimento
+    const dia = z.string().regex(RE_DATA_OU_DATAHORA);
     const q = z
       .object({ de: dia.optional(), ate: dia.optional(), status: z.enum(['ABERTO', 'FECHADO']).optional(), usuario: z.string().uuid().optional() })
       .parse(req.query);
     const lista = await prisma.movimentos.findMany({
       where: {
-        data_referencia: { gte: q.de ? dataDB(q.de) : undefined, lte: q.ate ? dataDB(q.ate) : undefined },
+        ...(temHora(q.de) || temHora(q.ate)
+          ? {
+              aberto_em: {
+                gte: q.de ? limitesFiltro(q.de, q.de, env.TZ).inicio : undefined,
+                lte: q.ate ? limitesFiltro(q.ate, q.ate, env.TZ).fim : undefined,
+              },
+            }
+          : { data_referencia: { gte: q.de ? dataDB(q.de) : undefined, lte: q.ate ? dataDB(q.ate) : undefined } }),
         status: q.status,
         ...(q.usuario ? { OR: [{ aberto_por: q.usuario }, { fechado_por: q.usuario }] } : {}),
       },

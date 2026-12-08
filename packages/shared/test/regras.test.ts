@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  instanteLocal,
+  limitesFiltro,
+  formatFiltroBR,
+  RE_DATA_OU_DATAHORA,
   calcularLeitura,
   calcularRotulos,
   contarMovimentosEntre,
@@ -166,4 +170,22 @@ describe('números pt-BR', () => {
     ['', null],
     ['abc', null],
   ])('%s', (v, e) => expect(parseDecimalBR(v)).toBe(e));
+});
+
+describe('filtros com data e hora', () => {
+  it('converte hora local de São Paulo para o instante certo', () => {
+    expect(instanteLocal('2026-12-07T17:00').toISOString()).toBe('2026-12-07T20:00:00.000Z');
+    expect(instanteLocal('2026-12-08T00:00').toISOString()).toBe('2026-12-08T03:00:00.000Z');
+  });
+  it('limites: só data pega o dia inteiro; com hora, até o fim daquele minuto', () => {
+    const a = limitesFiltro('2026-12-07', '2026-12-07');
+    expect(a.inicio.toISOString()).toBe('2026-12-07T03:00:00.000Z');
+    expect(a.fim.toISOString()).toBe('2026-12-08T02:59:59.999Z');
+    const b = limitesFiltro('2026-12-07T17:00', '2026-12-08T05:00');
+    expect(b.inicio.toISOString()).toBe('2026-12-07T20:00:00.000Z');
+    expect(b.fim.toISOString()).toBe('2026-12-08T08:00:59.999Z');
+    expect(formatFiltroBR('2026-12-07T17:00')).toBe('07/12/2026 17:00');
+    expect(RE_DATA_OU_DATAHORA.test('2026-12-07T17:00')).toBe(true);
+    expect(RE_DATA_OU_DATAHORA.test('07/12/2026')).toBe(false);
+  });
 });

@@ -48,8 +48,9 @@ export function Relatorios() {
   const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number][0]>('7');
   const hoje = estado.data?.data_referencia_atual ?? new Date().toISOString().slice(0, 10);
   const movAtual = estado.data?.movimento?.data_referencia ?? hoje;
-  const [de, setDe] = useState(somarDias(hoje, -6));
-  const [ate, setAte] = useState(hoje);
+  // personalizado: data e hora (com hora, entram os movimentos iniciados dentro da janela)
+  const [de, setDe] = useState(`${somarDias(hoje, -6)}T00:00`);
+  const [ate, setAte] = useState(`${hoje}T23:59`);
   const [veiculo, setVeiculo] = useState('');
   const [tipo, setTipo] = useState('');
   const [usuario, setUsuario] = useState('');
@@ -112,15 +113,18 @@ export function Relatorios() {
             {usaPeriodo && (
               <div className="flex flex-wrap gap-2">
                 {PERIODOS.map(([k, t]) => (
-                  <button key={k} className="chip" aria-pressed={periodo === k} onClick={() => setPeriodo(k)}>{t}</button>
+                  <button key={k} className="chip" aria-pressed={periodo === k} onClick={() => setPeriodo(k)} data-testid={`periodo-${k}`}>{t}</button>
                 ))}
               </div>
+            )}
+            {usaPeriodo && periodo === 'custom' && (
+              <p className="text-xs text-muted -mb-1">Entram os movimentos <b>iniciados</b> entre as duas datas e horas — ex.: de 07/12 17:00 até 08/12 05:00 traz exatamente o movimento da noite de 07/12.</p>
             )}
             <div className="grid gap-2 grid-cols-2 tab:grid-cols-4">
               {usaPeriodo && periodo === 'custom' && (
                 <>
-                  <label className="text-sm font-semibold">De<input type="date" className="input mt-1" value={de} onChange={(e) => setDe(e.target.value)} /></label>
-                  <label className="text-sm font-semibold">Até<input type="date" className="input mt-1" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
+                  <label className="text-sm font-semibold col-span-2 tab:col-span-1">De (data e hora)<input type="datetime-local" className="input mt-1" value={de} max={ate} onChange={(e) => setDe(e.target.value)} data-testid="rel-de" /></label>
+                  <label className="text-sm font-semibold col-span-2 tab:col-span-1">Até (data e hora)<input type="datetime-local" className="input mt-1" value={ate} min={de} onChange={(e) => setAte(e.target.value)} data-testid="rel-ate" /></label>
                 </>
               )}
               <label className="text-sm font-semibold">Nº de ordem<input className="input mt-1" inputMode="numeric" placeholder="todos" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} /></label>

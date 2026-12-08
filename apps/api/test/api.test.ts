@@ -119,6 +119,15 @@ describe('autenticação e permissões', () => {
     expect(await ids('status=ABERTO')).toEqual(['2026-02-03']);
     expect(await ids(`usuario=${u.id}`)).toEqual(['2026-02-01']);
     expect((await get('/api/movimentos?de=ontem', admin)).statusCode).toBe(400);
+    // com hora: os movimentos INICIADOS na janela (abertos às 21:00Z = 18:00 em São Paulo)
+    expect(await ids('de=2026-02-01T17:00&ate=2026-02-02T05:00')).toEqual(['2026-02-01']);
+    expect(await ids('de=2026-02-01T19:00&ate=2026-02-02T19:00')).toEqual(['2026-02-02']);
+    expect(await ids('de=2026-02-01T17:00&ate=2026-02-03T23:59')).toEqual(['2026-02-03', '2026-02-02', '2026-02-01']);
+    // relatórios aceitam o mesmo filtro
+    const r1 = (await get('/api/relatorios/R1?de=2026-02-02T17:00&ate=2026-02-03T05:00', admin)).json();
+    expect(r1.linhas.map((l: { data: string }) => l.data)).toEqual(['2026-02-02']);
+    expect(r1.titulo).toContain('02/02/2026 17:00 a 03/02/2026 05:00');
+    expect((await get('/api/relatorios/R2?de=2026-02-02T17:00&ate=2026-02-03T05:00&formato=xlsx', admin)).headers['content-disposition']).toContain('T17h00');
   });
 
   it('login errado, inativo e rate limit', async () => {

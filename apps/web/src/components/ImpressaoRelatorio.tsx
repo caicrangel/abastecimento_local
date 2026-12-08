@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { formatDataBR, formatDataHoraBR } from '@cbh/shared';
+import { formatDataHoraBR, formatFiltroBR } from '@cbh/shared';
 import { useApp } from '../lib/contexto';
 
 export interface ColunaRel { campo: string; titulo: string; tipo: string }
@@ -160,4 +160,4 @@ function esc(s: string) {
   return s.replace(/[\\"]/g, '').replace(/[\r\n]/g, ' ');
 }
 
-export const textoPeriodo = (de: string, ate: string) => (de === ate ? formatDataBR(de, true) : `${formatDataBR(de, true)} a ${formatDataBR(ate, true)}`);
+export const textoPeriodo = (de: string, ate: string) => (de === ate ? formatFiltroBR(de) : `${formatFiltroBR(de)} a ${formatFiltroBR(ate)}`);

@@ -27,9 +27,17 @@ test('admin: Movimentos em lista com filtros; menu sem Lançar', async ({ browse
   await expect(linhas(page).first()).toBeVisible();
   // período sem movimentos
   await page.getByTestId('filtro-status').selectOption('');
-  await page.getByTestId('filtro-de').fill('2020-01-01');
-  await page.getByTestId('filtro-ate').fill('2020-01-31');
+  await page.getByTestId('filtro-de').fill('2020-01-01T17:00');
+  await page.getByTestId('filtro-ate').fill('2020-01-31T05:00');
   await expect(page.getByTestId('lista-vazia')).toBeVisible();
+  // janela de data e hora que pega só o movimento aberto agora
+  const atual = await (await page.request.get('/api/movimentos/atual')).json();
+  const ab = new Date(atual.movimento.aberto_em);
+  const loc = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 16); // São Paulo (UTC-3)
+  await page.getByTestId('filtro-de').fill(loc(new Date(ab.getTime() - 60_000)));
+  await page.getByTestId('filtro-ate').fill(loc(new Date(ab.getTime() + 3600_000)));
+  await expect(linhas(page)).toHaveCount(1);
+  await expect(linhas(page)).toContainText('Aberto');
   await page.context().close();
 });
 

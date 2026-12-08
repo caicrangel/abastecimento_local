@@ -3,6 +3,11 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import {
   ROTULO_PERFIL,
+  RE_DATA_OU_DATAHORA,
+  formatFiltroBR,
+  limitesFiltro,
+  soData,
+  temHora,
   formatarExtra,
   type ValorExtra,
   dataLocalISO,
@@ -40,8 +45,9 @@ interface Relatorio {
 }
 
 const filtrosSchema = z.object({
-  de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  // data ("2026-12-07") ou data e hora local ("2026-12-07T17:00")
+  de: z.string().regex(RE_DATA_OU_DATAHORA).optional(),
+  ate: z.string().regex(RE_DATA_OU_DATAHORA).optional(),
   veiculo: z.string().optional(),
   tipo: z.enum(['ONIBUS', 'APOIO', 'MAQUINA']).optional(),
   usuario: z.string().uuid().optional(),
@@ -63,10 +69,23 @@ export const RELATORIOS: Record<string, string> = {
 
 const flagTxt = (fs: string[]) => fs.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ');
 
+/**
+ * Período dos relatórios. Só datas: pelo dia do movimento (data de referência).
+ * Com hora: os movimentos INICIADOS dentro da janela (ex.: 07/12 17:00 a 08/12 05:00 → o movimento de 07/12).
+ * `de`/`ate` voltam só com a data (usados em cálculos por dia); `texto` é o que vai no título.
+ */
 async function periodo(f: Filtros) {
-  const ate = f.ate ?? hojeLocal();
-  const de = f.de ?? somarDias(ate, -6);
-  return { de, ate, where: { data_referencia: { gte: dataDB(de), lte: dataDB(ate) } } };
+  const ateBruto = f.ate ?? hojeLocal();
+  const deBruto = f.de ?? somarDias(soData(ateBruto), -6);
+  const de = soData(deBruto);
+  const ate = soData(ateBruto);
+  const comHora = temHora(deBruto) || temHora(ateBruto);
+  const texto = `${formatFiltroBR(deBruto)} a ${formatFiltroBR(ateBruto)}`;
+  if (comHora) {
+    const { inicio, fim } = limitesFiltro(deBruto, ateBruto, env.TZ);
+    return { de, ate, texto, where: { aberto_em: { gte: inicio, lte: fim } } satisfies Prisma.movimentosWhereInput };
+  }
+  return { de, ate, texto, where: { data_referencia: { gte: dataDB(de), lte: dataDB(ate) } } satisfies Prisma.movimentosWhereInput };
 }
 
 function filtroVeiculo(f: Filtros): Prisma.veiculosWhereInput {
@@ -103,7 +122,7 @@ async function r1(f: Filtros): Promise<Relatorio> {
   const soma = (k: string) => linhas.reduce((s, l) => s + (Number((l as Record<string, unknown>)[k]) || 0), 0);
   return {
     codigo: 'R1',
-    titulo: `${RELATORIOS.R1} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R1} — ${p.texto}`,
     colunas: [
       { campo: 'data', titulo: 'Data', tipo: 'data' },
       { campo: 'status', titulo: 'Status', tipo: 'texto' },
@@ -172,7 +191,7 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
   const cols = f.layout === 'planilha' ? cfg.r2_layout_planilha : COLUNAS_R2.slice(0, 13);
   return {
     codigo: 'R2',
-    titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.texto}`,
     colunas: [
       ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
       ...cfg.campos_extras.map((c) => ({ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol })),
@@ -224,7 +243,7 @@ async function r3(f: Filtros): Promise<Relatorio> {
   ).sort((a, b) => a.data.localeCompare(b.data));
   return {
     codigo: 'R3',
-    titulo: `${RELATORIOS.R3} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R3} — ${p.texto}`,
     colunas: [
       { campo: 'data', titulo: 'Data', tipo: 'data' },
       { campo: 'numero_ordem', titulo: 'Nº ordem', tipo: 'texto' },
@@ -273,7 +292,7 @@ async function r4(f: Filtros): Promise<Relatorio> {
   );
   return {
     codigo: 'R4',
-    titulo: `${RELATORIOS.R4} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R4} — ${p.texto}`,
     colunas: [
       { campo: 'numero_ordem', titulo: 'Nº ordem', tipo: 'texto' },
       { campo: 'tipo', titulo: 'Tipo', tipo: 'texto' },
@@ -313,7 +332,7 @@ async function r5(f: Filtros): Promise<Relatorio> {
     .sort((a, b) => b.lancamentos - a.lancamentos);
   return {
     codigo: 'R5',
-    titulo: `${RELATORIOS.R5} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R5} — ${p.texto}`,
     colunas: [
       { campo: 'abastecedor', titulo: 'Abastecedor', tipo: 'texto' },
       { campo: 'perfil', titulo: 'Perfil', tipo: 'texto' },
@@ -396,7 +415,7 @@ async function r7(f: Filtros): Promise<Relatorio> {
   linhas.sort((a, b) => String(a.data).localeCompare(String(b.data)) || String(a.numero_ordem).localeCompare(String(b.numero_ordem), 'pt-BR', { numeric: true }));
   return {
     codigo: 'R7',
-    titulo: `${RELATORIOS.R7} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R7} — ${p.texto}`,
     colunas: [
       { campo: 'data', titulo: 'Data', tipo: 'data' },
       { campo: 'numero_ordem', titulo: 'Nº ordem', tipo: 'texto' },
@@ -428,7 +447,7 @@ async function r8(f: Filtros): Promise<Relatorio> {
     .sort((a, b) => a.numero_ordem.localeCompare(b.numero_ordem, 'pt-BR', { numeric: true }) || a.data.localeCompare(b.data));
   return {
     codigo: 'R8',
-    titulo: `${RELATORIOS.R8} — ${p.de} a ${p.ate}`,
+    titulo: `${RELATORIOS.R8} — ${p.texto}`,
     colunas: [
       { campo: 'numero_ordem', titulo: 'Nº ordem', tipo: 'texto' },
       { campo: 'data', titulo: 'Data', tipo: 'data' },
@@ -548,7 +567,7 @@ export async function relatoriosRotas(app: FastifyInstance) {
     const f = filtrosSchema.parse(req.query);
     const codigo = req.params.codigo.toUpperCase();
     const r = await gerarRelatorio(codigo, f, baseUrl(req));
-    const nome = `${codigo}_${RELATORIOS[codigo].normalize('NFD').replace(/[^\w]+/g, '-').toLowerCase()}_${f.de ?? ''}_${f.ate ?? ''}`.replace(/_+$/, '');
+    const nome = `${codigo}_${RELATORIOS[codigo].normalize('NFD').replace(/[^\w]+/g, '-').toLowerCase()}_${f.de ?? ''}_${f.ate ?? ''}`.replace(/:/g, 'h').replace(/_+$/, '');
     if (f.formato === 'csv') {
       reply.header('Content-Type', 'text/csv; charset=utf-8');
       reply.header('Content-Disposition', `attachment; filename="${nome}.csv"`);

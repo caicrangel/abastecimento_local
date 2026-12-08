@@ -31,7 +31,8 @@ function ListaMovimentos() {
   const toast = useToast();
   const nav = useNavigate();
   const estado = useEstado();
-  const [f, setF] = useState({ de: somarDias(hojeISO(), -30), ate: hojeISO(), status: '', usuario: '' });
+  // data e hora: com hora, pega os movimentos iniciados dentro da janela (ex.: 07/12 17:00 a 08/12 05:00)
+  const [f, setF] = useState({ de: `${somarDias(hojeISO(), -30)}T00:00`, ate: `${hojeISO()}T23:59`, status: '', usuario: '' });
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
   const movs = useQuery({ queryKey: ['movimentos', qs], queryFn: () => api<LinhaMov[]>(`/api/movimentos?${qs}`) });
   const usuarios = useQuery({ queryKey: ['usuarios-nomes'], queryFn: () => api<{ id: string; nome: string; perfil: string }[]>('/api/usuarios/nomes') });
@@ -42,7 +43,7 @@ function ListaMovimentos() {
   });
   const lista = movs.data ?? [];
   const tot = lista.reduce((t, m) => ({ ab: t.ab + m.abastecidos, nao: t.nao + m.nao_abastecidos, diesel: t.diesel + m.diesel_l, arla: t.arla + m.arla_l }), { ab: 0, nao: 0, diesel: 0, arla: 0 });
-  const periodo = (dias: number) => setF({ ...f, de: somarDias(hojeISO(), -dias), ate: hojeISO() });
+  const periodo = (dias: number) => setF({ ...f, de: `${somarDias(hojeISO(), -dias)}T00:00`, ate: `${hojeISO()}T23:59` });
 
   return (
     <div className="flex flex-col gap-4">
@@ -60,12 +61,12 @@ function ListaMovimentos() {
 
       <section className="card card-pad flex flex-wrap items-end gap-3" aria-label="Filtros" data-testid="filtros-movimentos">
         <label className="flex flex-col gap-1">
-          <span className="campo-label !mb-0">De</span>
-          <input type="date" className="input !min-h-11" value={f.de} max={f.ate} onChange={(e) => setF({ ...f, de: e.target.value })} data-testid="filtro-de" />
+          <span className="campo-label !mb-0">De (data e hora)</span>
+          <input type="datetime-local" className="input !min-h-11" value={f.de} max={f.ate} onChange={(e) => setF({ ...f, de: e.target.value })} data-testid="filtro-de" />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="campo-label !mb-0">Até</span>
-          <input type="date" className="input !min-h-11" value={f.ate} min={f.de} onChange={(e) => setF({ ...f, ate: e.target.value })} data-testid="filtro-ate" />
+          <span className="campo-label !mb-0">Até (data e hora)</span>
+          <input type="datetime-local" className="input !min-h-11" value={f.ate} min={f.de} onChange={(e) => setF({ ...f, ate: e.target.value })} data-testid="filtro-ate" />
         </label>
         <label className="flex flex-col gap-1">
           <span className="campo-label !mb-0">Situação</span>
@@ -82,6 +83,7 @@ function ListaMovimentos() {
             {usuarios.data?.filter((u) => u.perfil !== 'CONFERENTE').map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
           </select>
         </label>
+        <p className="basis-full text-xs text-muted -mt-1 order-last">Com hora, entram os movimentos <b>iniciados</b> dentro do intervalo — ex.: de 07/12 17:00 até 08/12 05:00 traz exatamente o movimento da noite de 07/12.</p>
         <div className="flex flex-wrap gap-2">
           <button className="chip" onClick={() => periodo(7)}>7 dias</button>
           <button className="chip" onClick={() => periodo(30)}>30 dias</button>
