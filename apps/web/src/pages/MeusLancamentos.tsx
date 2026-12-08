@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatHoraBR, formatInteiro, formatLitros } from '@cbh/shared';
@@ -53,24 +54,30 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
   const totArla = lista.reduce((s, a) => s + (a.arla_l ?? 0), 0);
 
   return (
-    <div className="flex flex-col gap-5">
-      {embutido ? <h2 className="text-xl font-bold -mb-2">Meus lançamentos</h2> : <h1 className="text-2xl font-bold">Meus lançamentos</h1>}
-      <div className={`grid grid-cols-3 gap-2 ${embutido ? 'hidden' : ''}`}>
-        <div className="card card-pad text-center"><p className="num text-3xl">{lista.length}</p><p className="text-xs text-muted">lançamentos</p></div>
-        <div className="card card-pad text-center"><p className="num text-3xl">{formatLitros(totDiesel)}</p><p className="text-xs text-muted">diesel (L)</p></div>
-        <div className="card card-pad text-center"><p className="num text-3xl">{formatLitros(totArla)}</p><p className="text-xs text-muted">ARLA (L)</p></div>
-      </div>
+    <div className={embutido ? 'flex flex-col gap-3' : 'pagina max-w-[880px]'}>
+      {embutido ? (
+        <TituloSecao titulo="Meus lançamentos" aside={lista.length ? `${lista.length} no movimento` : undefined} />
+      ) : (
+        <CabecalhoPagina titulo="Meus lançamentos" sub={`Seus lançamentos no movimento atual. Dá para corrigir ou desfazer por até ${janela} min depois de salvar; depois, só o administrador.`} />
+      )}
+      {!embutido && (
+        <dl className="grid grid-cols-3 gap-2">
+          <div className="kpi"><dd className="kpi-v">{lista.length}</dd><dt className="kpi-k">lançamentos</dt></div>
+          <div className="kpi"><dd className="kpi-v">{formatLitros(totDiesel)}</dd><dt className="kpi-k">diesel (L)</dt></div>
+          <div className="kpi"><dd className="kpi-v">{formatLitros(totArla)}</dd><dt className="kpi-k">ARLA (L)</dt></div>
+        </dl>
+      )}
 
       {q.isLoading ? (
         <div className="skeleton h-40" />
       ) : !lista.length ? (
-        <p className="text-muted">Nenhum lançamento seu neste movimento.</p>
+        <p className="card vazio"><b>Nenhum lançamento seu neste movimento.</b>Os veículos que você lançar no Painel aparecem aqui.</p>
       ) : (
-        <ul className="card divide-y divide-[var(--border)]" data-testid="meus-lista">
+        <ul className="card overflow-hidden divide-y divide-[var(--border)]" data-testid="meus-lista">
           {(embutido ? lista.slice(0, 5) : lista).map((a) => {
             const pode = aberto_ && dentro(a.registrado_em);
             return (
-              <li key={a.id} className="flex items-center gap-3 p-3">
+              <li key={a.id} className="flex items-center gap-3 px-[var(--pad)] py-3">
                 {a.tem_foto ? (
                   <img src={`/api/fotos/${a.id}?thumb=1`} alt="" className="w-14 h-14 rounded-[var(--r-sm)] object-cover bg-surface-2 shrink-0" loading="lazy" />
                 ) : (
@@ -95,18 +102,18 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
         </ul>
       )}
       {embutido && lista.length > 5 && (
-        <Link to="/meus" className="btn btn-ghost btn-block -mt-2" data-testid="ver-todos-meus">Ver todos os {lista.length} lançamentos</Link>
+        <Link to="/meus" className="btn btn-ghost btn-block" data-testid="ver-todos-meus">Ver todos os {lista.length} lançamentos</Link>
       )}
 
       {!!q.data?.nao_abastecidos.length && (
         <section>
-          <h2 className="text-lg font-bold mb-2">Você marcou como não abastecido</h2>
-          <ul className="card divide-y divide-[var(--border)]">
+          <TituloSecao titulo="Você marcou como não abastecido" />
+          <ul className="card overflow-hidden divide-y divide-[var(--border)]">
             {q.data.nao_abastecidos.map((n) => (
-              <li key={n.veiculo_id} className="flex items-center gap-3 p-3">
-                <span className="num text-2xl w-20">{n.numero_ordem}</span>
+              <li key={n.veiculo_id} className="flex items-center gap-3 px-[var(--pad)] py-3">
+                <span className="num text-2xl w-[4.5rem] shrink-0">{n.numero_ordem}</span>
                 <div className="flex-1 min-w-0 text-sm">
-                  <p className="font-semibold text-bad">NÃO ABASTECIDO · {n.motivo}</p>
+                  <p className="font-semibold"><span className="pill pill-bad mr-1.5">não abastecido</span>{n.motivo}</p>
                   <p className="text-muted">{formatHoraBR(n.ciencia_em)}{n.lote_id ? ' · em lote' : ''}{n.observacao ? ` · ${n.observacao}` : ''}</p>
                 </div>
                 {aberto_ && dentro(n.ciencia_em) ? (
@@ -119,7 +126,7 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
           </ul>
         </section>
       )}
-      <p className="text-sm text-muted">Você pode corrigir ou desfazer por até {janela} min depois de salvar. Depois disso, só o administrador.</p>
+      {embutido && <p className="text-sm text-muted">Você pode corrigir ou desfazer por até {janela} min depois de salvar. Depois disso, só o administrador.</p>}
       {aberto && <DetalheAbastecimento id={aberto} aoFechar={() => setAberto(null)} />}
     </div>
   );

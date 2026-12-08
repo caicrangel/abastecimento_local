@@ -140,7 +140,7 @@ export function CampoRoleta({
 export function Info({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs uppercase tracking-wide text-muted font-semibold">{rotulo}</dt>
+      <dt className="text-[0.8rem] text-muted font-semibold">{rotulo}</dt>
       <dd className="font-semibold truncate">{children}</dd>
     </div>
   );

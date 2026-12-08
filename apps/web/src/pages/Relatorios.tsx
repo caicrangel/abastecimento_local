@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { useQuery } from '@tanstack/react-query';
 import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, formatPct, somarDias } from '@cbh/shared';
 import { api } from '../lib/api';
@@ -85,7 +86,7 @@ export function Relatorios() {
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="pagina">
       {r && (
         <ImpressaoRelatorio
           r={r}
@@ -96,69 +97,77 @@ export function Relatorios() {
           fmt={fmt}
         />
       )}
-      <h1 className="text-2xl font-bold no-print">Relatórios</h1>
-      <div className="grid gap-4 desk:grid-cols-[300px_1fr] items-start">
-        <aside className="flex flex-col gap-3 no-print">
-          <div className="card divide-y divide-[var(--border)]" role="tablist" aria-label="Relatório">
-            {RELS.map(([c, t, d]) => (
-              <button key={c} role="tab" aria-selected={cod === c} className={`w-full text-left px-3 py-2.5 ${cod === c ? 'bg-surface-2 shadow-[inset_3px_0_0_var(--accent)]' : 'hover:bg-surface-2'}`} onClick={() => setCod(c)} data-testid={`rel-${c}`}>
-                <span className="font-bold"><span className="num text-muted mr-1.5">{c}</span>{t}</span>
-                <span className="block text-xs text-muted">{d}</span>
-              </button>
-            ))}
-          </div>
-        </aside>
-        <div className="flex flex-col gap-3 min-w-0">
-          <div className="card card-pad flex flex-col gap-3 no-print">
+      <div className="no-print">
+        <CabecalhoPagina
+          titulo="Relatórios"
+          sub="Escolha o relatório, ajuste o período e os filtros. A prévia abaixo é a mesma que vai para o XLSX, o CSV e a impressão."
+          acoes={
+            <>
+              <button className="btn btn-ghost" disabled={!r} onClick={() => window.print()} data-testid="imprimir"><IcImprimir /> Imprimir / PDF</button>
+              <a className="btn btn-ghost" href={`/api/relatorios/${cod}?${qs}&formato=csv`} download data-testid="exportar-csv"><IcDownload /> CSV</a>
+              <a className="btn btn-primary" href={`/api/relatorios/${cod}?${qs}&formato=xlsx`} download data-testid="exportar-xlsx"><IcDownload /> Exportar XLSX</a>
+            </>
+          }
+        />
+      </div>
+      <div className="grid gap-5 desk:grid-cols-[260px_minmax(0,1fr)] items-start">
+        <nav className="menu-secoes vertical no-print" role="tablist" aria-label="Relatório">
+          {RELS.map(([c, t, d]) => (
+            <button key={c} role="tab" aria-selected={cod === c} onClick={() => setCod(c)} data-testid={`rel-${c}`}>
+              <span>{t}</span>
+              <span className="desc">{d}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="card card-pad flex flex-col gap-4 no-print">
             {usaPeriodo && (
-              <div className="flex flex-wrap gap-2">
-                {PERIODOS.map(([k, t]) => (
-                  <button key={k} className="chip" aria-pressed={periodo === k} onClick={() => setPeriodo(k)} data-testid={`periodo-${k}`}>{t}</button>
-                ))}
+              <div className="flex flex-col gap-2">
+                <span className="text-[0.82rem] font-semibold text-muted">Período</span>
+                <div className="segmentado self-start">
+                  {PERIODOS.map(([k, t]) => (
+                    <button key={k} type="button" aria-pressed={periodo === k} onClick={() => setPeriodo(k)} data-testid={`periodo-${k}`}>{t}</button>
+                  ))}
+                </div>
               </div>
             )}
-            {usaPeriodo && periodo === 'custom' && (
-              <p className="text-xs text-muted -mb-1">Entram os movimentos <b>iniciados</b> entre as duas datas e horas — ex.: de 07/12 17:00 até 08/12 05:00 traz exatamente o movimento da noite de 07/12.</p>
-            )}
-            <div className="grid gap-2 grid-cols-2 tab:grid-cols-4">
+            <div className="grid gap-3 grid-cols-2 tab:grid-cols-3 wide:grid-cols-4">
               {usaPeriodo && periodo === 'custom' && (
                 <>
-                  <label className="text-sm font-semibold col-span-2 tab:col-span-1">De (data e hora)<input type="datetime-local" className="input mt-1" value={de} max={ate} onChange={(e) => setDe(e.target.value)} data-testid="rel-de" /></label>
-                  <label className="text-sm font-semibold col-span-2 tab:col-span-1">Até (data e hora)<input type="datetime-local" className="input mt-1" value={ate} min={de} onChange={(e) => setAte(e.target.value)} data-testid="rel-ate" /></label>
+                  <label className="filtro col-span-2 tab:col-span-1"><span>De (data e hora)</span><input type="datetime-local" className="input" value={de} max={ate} onChange={(e) => setDe(e.target.value)} data-testid="rel-de" /></label>
+                  <label className="filtro col-span-2 tab:col-span-1"><span>Até (data e hora)</span><input type="datetime-local" className="input" value={ate} min={de} onChange={(e) => setAte(e.target.value)} data-testid="rel-ate" /></label>
                 </>
               )}
-              <label className="text-sm font-semibold">Nº de ordem<input className="input mt-1" inputMode="numeric" placeholder="todos" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} /></label>
-              <label className="text-sm font-semibold">Tipo
-                <select className="input mt-1" value={tipo} onChange={(e) => setTipo(e.target.value)}>
+              <label className="filtro"><span>Nº de ordem</span><input className="input" inputMode="numeric" placeholder="Todos" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} /></label>
+              <label className="filtro"><span>Tipo</span>
+                <select className="input" value={tipo} onChange={(e) => setTipo(e.target.value)}>
                   <option value="">Todos</option><option value="ONIBUS">Ônibus</option><option value="APOIO">Apoio</option><option value="MAQUINA">Máquinas</option>
                 </select>
               </label>
               {['R2', 'R3', 'R5', 'R7'].includes(cod) && (
-                <label className="text-sm font-semibold">Abastecedor
-                  <select className="input mt-1" value={usuario} onChange={(e) => setUsuario(e.target.value)}>
+                <label className="filtro"><span>Abastecedor</span>
+                  <select className="input" value={usuario} onChange={(e) => setUsuario(e.target.value)}>
                     <option value="">Todos</option>
                     {usuarios.data?.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
                   </select>
                 </label>
               )}
               {cod === 'R2' && (
-                <label className="text-sm font-semibold">Colunas
-                  <select className="input mt-1" value={layout} onChange={(e) => setLayout(e.target.value as 'padrao' | 'planilha')}>
+                <label className="filtro"><span>Colunas</span>
+                  <select className="input" value={layout} onChange={(e) => setLayout(e.target.value as 'padrao' | 'planilha')}>
                     <option value="padrao">Padrão (R2)</option>
                     <option value="planilha">Layout da planilha atual</option>
                   </select>
                 </label>
               )}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <a className="btn btn-primary" href={`/api/relatorios/${cod}?${qs}&formato=xlsx`} download data-testid="exportar-xlsx"><IcDownload /> Exportar XLSX</a>
-              <a className="btn btn-soft" href={`/api/relatorios/${cod}?${qs}&formato=csv`} download data-testid="exportar-csv"><IcDownload /> CSV</a>
-              <button className="btn btn-ghost" disabled={!r} onClick={() => window.print()} data-testid="imprimir"><IcImprimir /> Imprimir / PDF</button>
-            </div>
+            {usaPeriodo && periodo === 'custom' && (
+              <p className="text-xs text-muted">Entram os movimentos <b>iniciados</b> entre as duas datas e horas. Ex.: de 07/12 17:00 até 08/12 05:00 traz o movimento da noite de 07/12.</p>
+            )}
           </div>
 
           <section className="card overflow-hidden">
-            <h2 className="font-bold px-[var(--pad)] pt-3 pb-2">{r?.titulo ?? '…'} {r && <span className="text-muted font-normal text-sm">· {r.linhas.length} linha(s)</span>}</h2>
+            <TituloSecao faixa titulo={r?.titulo ?? 'Carregando…'} aside={r ? `${formatInteiro(r.linhas.length)} linha(s)` : undefined} />
             <div className="overflow-auto max-h-[70dvh] print:max-h-none">
               {q.isLoading ? <div className="skeleton h-40 m-3" /> : r && (
                 <table className="tabela" data-testid="tabela-relatorio">
@@ -168,16 +177,18 @@ export function Relatorios() {
                       <tr key={i}>
                         {r.colunas.map((c) => (
                           <td key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>
-                            {c.tipo === 'link' && l[c.campo] ? <a className="underline" href={String(l[c.campo])} target="_blank" rel="noreferrer">foto</a> : c.campo === 'situacao' && String(l[c.campo]).startsWith('NÃO') ? <b className="text-bad">{String(l[c.campo])}</b> : fmt(l[c.campo], c.tipo)}
+                            {c.tipo === 'link' && l[c.campo] ? <a className="underline" href={String(l[c.campo])} target="_blank" rel="noreferrer">foto</a> : c.campo === 'situacao' && String(l[c.campo]).startsWith('NÃO') ? <span className="pill pill-bad">{String(l[c.campo])}</span> : fmt(l[c.campo], c.tipo)}
                           </td>
                         ))}
                       </tr>
                     ))}
-                    {r.totais && (
-                      <tr className="font-bold">{r.colunas.map((c) => <td key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>{c.campo in r.totais! ? (c.tipo === 'data' ? String(r.totais![c.campo]) : fmt(r.totais![c.campo], c.tipo)) : ''}</td>)}</tr>
-                    )}
-                    {!r.linhas.length && <tr><td colSpan={r.colunas.length} className="text-muted">Sem dados no período.</td></tr>}
+                    {!r.linhas.length && <tr><td colSpan={r.colunas.length} className="vazio"><b>Sem dados no período.</b>Mude o período ou limpe os filtros.</td></tr>}
                   </tbody>
+                  {r.totais && r.linhas.length > 0 && (
+                    <tfoot>
+                      <tr>{r.colunas.map((c) => <td key={c.campo} className={['decimal', 'inteiro', 'pct'].includes(c.tipo) ? 'n' : ''}>{c.campo in r.totais! ? (c.tipo === 'data' ? String(r.totais![c.campo]) : fmt(r.totais![c.campo], c.tipo)) : ''}</td>)}</tr>
+                    </tfoot>
+                  )}
                 </table>
               )}
             </div>

@@ -6,7 +6,8 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import type { ItemQuadro, MovimentoFechado, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
-import { IcCadeado, IcSeta, IcVoltar } from '../components/Icones';
+import { IcCadeado, IcSeta } from '../components/Icones';
+import { CabecalhoPagina } from '../components/Pagina';
 import { Progresso } from '../components/Progresso';
 import { LegendaQuadro, Quadro } from '../components/Quadro';
 import { ReabrirMovimento } from '../components/ReabrirMovimento';
@@ -18,21 +19,18 @@ export function Movimentos() {
   const lista = useQuery({ queryKey: ['movimentos-fechados'], queryFn: () => api<MovimentoFechado[]>('/api/movimentos/fechados') });
   if (id) return <DetalheMovimento id={id} item={lista.data?.find((m) => m.id === id)} />;
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-bold">Movimentos fechados</h1>
-        <p className="text-sm text-muted">Toque num movimento para ver o quadro. Quem iniciou ou fechou pode reabrir o último para corrigir; os outros, só o administrador.</p>
-      </div>
+    <div className="pagina">
+      <CabecalhoPagina titulo="Movimentos fechados" sub="Toque num movimento para ver o quadro. Quem iniciou ou fechou pode reabrir o último para corrigir; os outros, só o administrador." />
       {lista.isLoading ? (
         <Carregando />
       ) : !lista.data?.length ? (
-        <p className="text-muted card card-pad">Nenhum movimento fechado ainda.</p>
+        <p className="card vazio"><b>Nenhum movimento fechado ainda.</b>Os movimentos aparecem aqui depois de fechados no Painel.</p>
       ) : (
-        <ul className="card divide-y divide-[var(--border)]" data-testid="lista-movimentos">
+        <ul className="card overflow-hidden divide-y divide-[var(--border)]" data-testid="lista-movimentos">
           {lista.data.map((m) => (
             <li key={m.id}>
-              <Link to={`/movimentos/${m.id}`} className="flex items-center gap-3 p-3 min-h-16 hover:bg-surface-2" data-testid="item-movimento">
-                <span className="num text-2xl w-20 shrink-0">{formatDataBR(m.data_referencia)}</span>
+              <Link to={`/movimentos/${m.id}`} className="flex items-center gap-3 px-[var(--pad)] py-3 min-h-16 hover:bg-surface-2 transition-colors" data-testid="item-movimento">
+                <span className="num text-2xl w-[4.5rem] shrink-0">{formatDataBR(m.data_referencia)}</span>
                 <div className="flex-1 min-w-0 text-sm">
                   <p className="truncate">
                     <b>{m.abastecidos}</b> abastecidos · <b className={m.nao_abastecidos ? 'text-bad' : ''}>{m.nao_abastecidos}</b> não abastecidos
@@ -61,16 +59,17 @@ function DetalheMovimento({ id, item }: { id: string; item?: MovimentoFechado })
   const m = det.data.movimento;
   const aberto = m.status === 'ABERTO';
   return (
-    <div className="flex flex-col gap-4" data-testid="detalhe-movimento">
-      <Link to="/movimentos" className="btn btn-ghost btn-sm self-start !px-2"><IcVoltar tamanho={18} /> Movimentos</Link>
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-bold">Movimento de <span className="num text-[1.2em]">{formatDataBR(m.data_referencia)}</span></h1>
-        <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}</span>
-      </div>
-      <p className="text-sm text-muted">
-        Iniciado por <b className="text-fg">{m.aberto_por_nome}</b> em {formatDataHoraBR(m.aberto_em)}
-        {m.fechado_em && <> · fechado por <b className="text-fg">{m.fechado_por_nome ?? '—'}</b> em {formatDataHoraBR(m.fechado_em)}</>}
-      </p>
+    <div className="pagina" data-testid="detalhe-movimento">
+      <CabecalhoPagina
+        voltar={{ to: '/movimentos', rotulo: 'Movimentos' }}
+        titulo={<>Movimento de <span className="num">{formatDataBR(m.data_referencia)}</span><span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}</span></>}
+        sub={
+          <>
+            Iniciado por <b className="text-fg">{m.aberto_por_nome}</b> em {formatDataHoraBR(m.aberto_em)}
+            {m.fechado_em && <>. Fechado por <b className="text-fg">{m.fechado_por_nome ?? '—'}</b> em {formatDataHoraBR(m.fechado_em)}</>}
+          </>
+        }
+      />
       <Progresso r={det.data.quadro.resumo} />
       {!aberto && (
         <div className="flex flex-wrap items-center gap-3">
@@ -86,7 +85,7 @@ function DetalheMovimento({ id, item }: { id: string; item?: MovimentoFechado })
       )}
       <section className="card card-pad !p-2.5 tab:!p-[var(--pad)]">
         <Quadro itens={itens} aoTocar={(i) => setAtivo(i)} />
-        <LegendaQuadro />
+        <div className="mt-3"><LegendaQuadro /></div>
       </section>
       {ativo && <AcoesVeiculo key={ativo.veiculo_id} item={ativo} movimentoId={m.id} movimentoAberto={false} origem="movimentos" aoFechar={() => setAtivo(null)} />}
     </div>

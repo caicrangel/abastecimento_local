@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, mensagemErro } from '../lib/api';
 import { sair } from '../lib/sessao';
 import { useApp } from '../lib/contexto';
+import { CabecalhoPagina } from '../components/Pagina';
 import { useToast } from '../components/Toast';
 
 export function TrocarSenha({ obrigatoria }: { obrigatoria?: boolean }) {
@@ -30,11 +31,12 @@ export function TrocarSenha({ obrigatoria }: { obrigatoria?: boolean }) {
   };
 
   return (
-    <div className={obrigatoria ? 'min-h-dvh flex flex-col tab:items-center tab:justify-center p-[var(--pad)] pt-[calc(env(safe-area-inset-top)+2rem)]' : ''}>
-      <div className={`w-full ${obrigatoria ? 'tab:max-w-[440px] tab:card tab:card-pad tab:!p-8' : 'max-w-[520px]'}`}>
-        <h1 className="text-2xl font-bold mb-1">{obrigatoria ? 'Crie sua senha' : 'Trocar senha'}</h1>
-        {obrigatoria && <p className="text-muted mb-5">Olá, {usuario?.nome}. A senha provisória precisa ser trocada antes de continuar.</p>}
-        <form onSubmit={salvar} className="flex flex-col gap-4 mt-4">
+    <div className={obrigatoria ? 'min-h-dvh flex flex-col items-center justify-center px-[var(--gutter)] py-10 pt-[calc(env(safe-area-inset-top)+2rem)]' : 'pagina'}>
+      {!obrigatoria && <CabecalhoPagina titulo="Trocar senha" sub="Ao salvar, as suas sessões em outros aparelhos são encerradas." />}
+      <div className={`w-full ${obrigatoria ? 'max-w-[420px]' : 'max-w-[520px] card card-pad'}`}>
+        {obrigatoria && <h1 className="font-display text-[2rem] font-bold leading-tight">Crie sua senha</h1>}
+        {obrigatoria && <p className="text-muted mb-3">Olá, {usuario?.nome}. A senha provisória precisa ser trocada antes de continuar.</p>}
+        <form onSubmit={salvar} className="flex flex-col gap-4 mt-2">
           <div>
             <label className="campo-label" htmlFor="atual">{obrigatoria ? 'Senha provisória' : 'Senha atual'}</label>
             <input id="atual" className="input" type="password" autoComplete="current-password" value={atual} onChange={(e) => setAtual(e.target.value)} />

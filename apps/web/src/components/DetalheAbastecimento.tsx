@@ -67,7 +67,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
             {a.justificativa && <p className="text-sm">Justificativa: <i>{a.justificativa}</i></p>}
             {!!a.historico?.length && (
               <div>
-                <h3 className="font-bold text-sm uppercase tracking-wide text-muted mb-1">Histórico</h3>
+                <h3 className="font-bold mb-1.5">Histórico</h3>
                 <ul className="text-sm flex flex-col gap-1.5">
                   {a.historico.map((h, i) => (
                     <li key={i} className="border-l-2 border-line pl-2">

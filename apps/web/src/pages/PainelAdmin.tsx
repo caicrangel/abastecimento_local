@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FLAG_LABEL, formatDataBR, formatHoraBR, formatInteiro, formatLitros, formatPct, type Flag } from '@cbh/shared';
@@ -71,7 +72,7 @@ export function PainelAdmin() {
     progresso: d.progresso && (
       <Bloco titulo="Progresso" key="progresso">
         <Progresso r={d.progresso} compacto />
-        <dl className="grid grid-cols-2 tab:grid-cols-4 gap-2 mt-4 text-center">
+        <dl className="grid grid-cols-2 tab:grid-cols-4 gap-2 mt-4">
           <Num rotulo="conferido" valor={formatPct(((d.progresso.abastecidos + d.progresso.nao_abastecidos) / (d.progresso.total || 1)) * 100, 0)} />
           <Num rotulo="pendentes" valor={String(d.progresso.pendentes)} />
           <Num rotulo="não abastecidos" valor={String(d.progresso.nao_abastecidos)} />
@@ -165,28 +166,34 @@ export function PainelAdmin() {
   const lateral = zona('lateral');
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold mr-auto">Painel{mov ? <> · <span className="num text-[1.2em]">{formatDataBR(mov.data_referencia)}</span></> : ''}</h1>
-        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Aberto' : 'Fechado'}{mov.atrasado ? ' · há mais de 24 h' : ''}</span>}
-        <select className="input !min-h-11 !w-auto" value={movSel} onChange={(e) => setParams(e.target.value ? { movimento: e.target.value } : {})} aria-label="Movimento">
-          <option value="">Atual / último</option>
-          {movs.data?.map((m) => (
-            <option key={m.id} value={m.id}>{formatDataBR(m.data_referencia, true)} · {m.status === 'ABERTO' ? 'aberto' : 'fechado'}</option>
-          ))}
-        </select>
-      </div>
+    <div className="pagina">
+      <CabecalhoPagina
+        titulo={<>Painel{mov && <span className="num text-muted font-semibold">{formatDataBR(mov.data_referencia)}</span>}{mov?.atrasado ? <span className="pill pill-warn">Aberto há mais de 24 h</span> : null}</>}
+        sub={
+          mov ? (
+            <>
+              Aberto por {mov.aberto_por_nome} às {formatHoraBR(mov.aberto_em)}
+              {mov.fechado_em ? `, fechado por ${mov.fechado_por_nome} às ${formatHoraBR(mov.fechado_em)}` : ', em andamento'}
+            </>
+          ) : undefined
+        }
+        acoes={
+          <label className="filtro w-full tab:w-60">
+            <span>Movimento exibido</span>
+            <select className="input" value={movSel} onChange={(e) => setParams(e.target.value ? { movimento: e.target.value } : {})} aria-label="Movimento">
+              <option value="">Mais recente</option>
+              {movs.data?.map((m) => (
+                <option key={m.id} value={m.id}>{formatDataBR(m.data_referencia, true)} · {m.status === 'ABERTO' ? 'aberto' : 'fechado'}</option>
+              ))}
+            </select>
+          </label>
+        }
+      />
       {!mov && (
         <div className="card card-pad flex flex-wrap items-center gap-3">
           <p className="font-semibold flex-1">Nenhum movimento ainda. O abastecedor abre o movimento ao chegar.</p>
-          <Link to="/movimento" className="btn btn-primary">Ir para Movimento</Link>
+          <Link to="/movimento" className="btn btn-primary">Ver movimentos</Link>
         </div>
-      )}
-      {mov && (
-        <p className="text-sm text-muted -mt-2">
-          Aberto por {mov.aberto_por_nome} às {formatHoraBR(mov.aberto_em)}
-          {mov.fechado_em ? ` · fechado por ${mov.fechado_por_nome} às ${formatHoraBR(mov.fechado_em)}` : ''}
-        </p>
       )}
       {/* Layout em zonas: indicadores no topo; quadro, gráfico e últimos na coluna principal; alertas e equipe na lateral.
           A ordem dentro de cada zona segue Configurações > Aparência > Painel do administrador. */}
@@ -206,10 +213,7 @@ export function PainelAdmin() {
 function Bloco({ titulo, children, classe = '', extra }: { titulo: string; children: ReactNode; classe?: string; extra?: ReactNode }) {
   return (
     <section className={`card card-pad h-full ${classe}`}>
-      <div className="flex items-baseline justify-between gap-2 mb-3">
-        <h2 className="font-bold uppercase tracking-wide text-sm text-muted">{titulo}</h2>
-        {extra}
-      </div>
+      <TituloSecao titulo={titulo} aside={extra} />
       {children}
     </section>
   );
@@ -217,9 +221,9 @@ function Bloco({ titulo, children, classe = '', extra }: { titulo: string; child
 
 function Num({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
-    <div className="bg-surface-2 rounded-[var(--r-sm)] py-2">
-      <dd className="num text-2xl">{valor}</dd>
-      <dt className="text-xs text-muted">{rotulo}</dt>
+    <div className="flex flex-col-reverse bg-surface-2 rounded-[var(--r-sm)] px-3 py-2.5">
+      <dt className="kpi-k first-letter:uppercase">{rotulo}</dt>
+      <dd className="kpi-v">{valor}</dd>
     </div>
   );
 }
@@ -228,7 +232,7 @@ function Ind({ rotulo, v, atual, media }: { rotulo: string; v: string; atual: nu
   const dif = atual !== null && media ? ((atual - media) / media) * 100 : null;
   return (
     <div>
-      <dt className="text-xs text-muted font-semibold">{rotulo}</dt>
+      <dt className="text-[0.8rem] text-muted font-semibold">{rotulo}</dt>
       <dd className="num text-2xl leading-tight">{v}</dd>
       {dif !== null && Number.isFinite(dif) && (
         <dd className="text-xs text-muted">

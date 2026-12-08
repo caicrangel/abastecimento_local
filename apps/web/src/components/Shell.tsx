@@ -52,37 +52,46 @@ export function Shell({ children }: { children: ReactNode }) {
   const mov = estado.data?.movimento;
   const aguardando = filaItens.length;
 
+  const iniciais = (usuario?.nome ?? '?').split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+
   return (
-    <div className="min-h-dvh desk:pl-[240px]">
+    <div className="min-h-dvh desk:pl-[248px]">
       {/* menu lateral (computador) */}
-      <aside className="nav-lateral-wrap hidden desk:flex fixed inset-y-0 left-0 w-[240px] flex-col gap-1 border-r border-line bg-surface p-3 pt-4 z-40">
-        <Link to="/" className="flex items-center gap-2.5 px-2 pb-4">
+      <aside className="nav-lateral-wrap hidden desk:flex fixed inset-y-0 left-0 w-[248px] flex-col border-r border-line bg-surface px-3 pt-4 pb-3 z-40">
+        <Link to="/" className="flex items-center gap-2.5 px-2 pb-5">
           <img src="/icone.svg" alt="" className="w-9 h-9" />
-          <span className="leading-tight">
-            <b className="block font-display text-xl tracking-wide">{config.aparencia.nome_app}</b>
-            <span className="text-xs text-muted">{config.aparencia.empresa}</span>
+          <span className="leading-tight min-w-0">
+            <b className="block font-display text-xl tracking-wide truncate">{config.aparencia.nome_app}</b>
+            <span className="block text-xs text-muted truncate">{config.aparencia.empresa}</span>
           </span>
         </Link>
-        <nav className="nav-lateral flex flex-col gap-1" aria-label="Menu principal">
+        <nav className="nav-lateral flex flex-col gap-0.5" aria-label="Menu principal">
           {nav.map(({ to, rotulo, Ic, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => (isActive ? 'ativo' : '')}>
-              <Ic /> {rotulo}
+              <Ic tamanho={20} /> {rotulo}
             </NavLink>
           ))}
           {admin && (
-            <NavLink to="/meus" className={({ isActive }) => (isActive ? 'ativo' : '')}>
-              <IcLista /> Meus lançamentos
-            </NavLink>
+            <>
+              <div className="nav-grupo">Pessoal</div>
+              <NavLink to="/meus" className={({ isActive }) => (isActive ? 'ativo' : '')}>
+                <IcLista tamanho={20} /> Meus lançamentos
+              </NavLink>
+            </>
           )}
         </nav>
-        <div className="mt-auto">
-          <button className="btn btn-ghost btn-block justify-start" onClick={() => setMenu(true)}><IcUsuario /> {usuario?.nome}</button>
-        </div>
+        <button className="mt-auto flex items-center gap-3 rounded-[var(--r-sm)] p-2 text-left hover:bg-surface-2 transition-colors" onClick={() => setMenu(true)}>
+          <span className="grid place-items-center w-9 h-9 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_22%,var(--surface))] font-bold text-sm">{iniciais}</span>
+          <span className="min-w-0 leading-tight">
+            <b className="block truncate text-[0.95rem]">{usuario?.nome}</b>
+            <span className="block text-xs text-muted">{usuario ? ROTULO_PERFIL[usuario.perfil] : ''}</span>
+          </span>
+        </button>
       </aside>
 
       {/* cabeçalho */}
-      <header className="topo sticky top-0 z-30 border-b border-line bg-[color-mix(in_srgb,var(--bg)_92%,transparent)] backdrop-blur pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto max-w-[1440px] flex items-center gap-2 px-[var(--pad)] h-14">
+      <header className="topo sticky top-0 z-30 border-b border-line bg-[color-mix(in_srgb,var(--bg)_88%,transparent)] backdrop-blur-md pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto max-w-[var(--conteudo-max)] flex items-center gap-2 px-[var(--gutter)] h-14">
           <Link to="/" className="desk:hidden flex items-center gap-2 min-w-0">
             <img src="/icone.svg" alt="" className="w-8 h-8 shrink-0" />
             <b className="font-display text-lg tracking-wide truncate">{config.aparencia.nome_app}</b>
@@ -90,6 +99,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-2 ml-auto desk:ml-0 min-w-0" data-testid="cabecalho-movimento">
             {mov ? (
               <>
+                <span className="hidden desk:inline text-sm text-muted">Movimento</span>
                 <span className="num text-lg font-bold">{formatDataBR(mov.data_referencia)}</span>
                 <span className={`pill ${mov.status === 'ABERTO' ? 'pill-ok' : 'pill-muted'}`}>{mov.status === 'ABERTO' ? 'Aberto' : 'Fechado'}</span>
               </>
@@ -99,16 +109,16 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           {aguardando > 0 && (
             <Link to="/envios" className="pill pill-warn ml-1 !py-1.5" data-testid="fila-indicador">
-              <IcEnvio tamanho={16} /> {aguardando} aguardando envio
+              <IcEnvio tamanho={16} /> {aguardando}<span className="hidden tab:inline"> aguardando envio</span>
             </Link>
           )}
-          <button className="btn btn-ghost btn-sm !px-2.5 ml-auto desk:ml-auto" onClick={() => setMenu(true)} aria-label="Menu do usuário" data-testid="menu-usuario">
-            <IcUsuario /> <span className="hidden tab:inline max-w-32 truncate">{usuario?.nome.split(' ')[0]}</span>
+          <button className="btn btn-ghost btn-sm !px-2.5 ml-auto" onClick={() => setMenu(true)} aria-label="Menu do usuário" data-testid="menu-usuario">
+            <IcUsuario tamanho={18} /> <span className="hidden tab:inline max-w-40 truncate">{usuario?.nome.split(' ')[0]}</span>
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-[var(--pad)] pt-4 pb-[calc(var(--nav-h)+6rem+env(safe-area-inset-bottom))] desk:pb-24">{children}</main>
+      <main className="mx-auto max-w-[var(--conteudo-max)] px-[var(--gutter)] pt-5 desk:pt-7 pb-[calc(var(--nav-h)+6rem+env(safe-area-inset-bottom))] desk:pb-24">{children}</main>
 
       {/* navegação inferior (celular/tablet) */}
       <nav className="nav-inferior desk:hidden" aria-label="Navegação">

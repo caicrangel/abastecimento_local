@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { Carregando } from './PainelAbastecedor';
 import { MeusLancamentos } from './MeusLancamentos';
+import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { Progresso } from '../components/Progresso';
 import { IcAlerta, IcCheck, IcRelogio } from '../components/Icones';
 
@@ -34,13 +35,11 @@ export function Resumo() {
   const temPrioridade = !!p && aberto && (p.diarios_pendentes.length + p.seguidos_sem_abastecer.length + p.at.length > 0);
 
   return (
-    <div className="flex flex-col gap-4" data-testid="resumo">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-bold mr-auto">
-          Resumo{mov ? <> · <span className="num text-[1.2em]">{formatDataBR(mov.data_referencia)}</span></> : ''}
-        </h1>
-        {mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Em andamento' : 'Fechado'}{mov.atrasado ? ' · há mais de 24 h' : ''}</span>}
-      </div>
+    <div className="pagina" data-testid="resumo">
+      <CabecalhoPagina
+        titulo={<>Resumo da noite{mov && <span className="num text-muted font-semibold">{formatDataBR(mov.data_referencia)}</span>}{mov && <span className={`pill ${aberto ? 'pill-ok' : 'pill-muted'}`}>{aberto ? 'Em andamento' : 'Fechado'}{mov.atrasado ? ' · há mais de 24 h' : ''}</span>}</>}
+        sub="Acompanhe o andamento da equipe e a sua parte. Os lançamentos são feitos no Painel."
+      />
 
       {!mov || !d.progresso || !d.eu ? (
         <div className="card card-pad text-muted">Ainda não há movimento. Abra o movimento no Painel para começar a noite.</div>
@@ -146,7 +145,7 @@ export function Resumo() {
 function Cartao({ titulo, children, classe = '' }: { titulo: string; children: ReactNode; classe?: string }) {
   return (
     <section className={`card card-pad ${classe}`}>
-      <h2 className="font-bold uppercase tracking-wide text-sm text-muted mb-3">{titulo}</h2>
+      <TituloSecao titulo={titulo} />
       {children}
     </section>
   );
@@ -154,9 +153,9 @@ function Cartao({ titulo, children, classe = '' }: { titulo: string; children: R
 
 function Tile({ rotulo, valor, grande, destaque }: { rotulo: string; valor: string; grande?: boolean; destaque?: 'warn' }) {
   return (
-    <div className={`bg-surface-2 rounded-[var(--r-sm)] px-2 py-2.5 text-center ${destaque === 'warn' ? 'ring-2 ring-[var(--warn)]' : ''}`}>
-      <dd className={`num leading-none ${grande ? 'text-3xl' : 'text-2xl'}`}>{valor}</dd>
-      <dt className="text-xs text-muted mt-1">{rotulo}</dt>
+    <div className={`flex flex-col-reverse bg-surface-2 rounded-[var(--r-sm)] px-3 py-2.5 ${destaque === 'warn' ? 'ring-2 ring-[var(--warn)]' : ''}`}>
+      <dt className="kpi-k first-letter:uppercase">{rotulo}</dt>
+      <dd className={`kpi-v ${grande ? '!text-3xl' : ''}`}>{valor}</dd>
     </div>
   );
 }

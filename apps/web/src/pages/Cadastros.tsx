@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CabecalhoPagina } from '../components/Pagina';
 import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROTULO_PERFIL, type Perfil, formatDataBR, formatDataHoraBR, formatInteiro, formatLitros, SITUACAO_LABEL, TIPO_LABEL, type Situacao, type TipoVeiculo } from '@cbh/shared';
@@ -12,14 +13,12 @@ import { useToast } from '../components/Toast';
 
 export function Cadastros() {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <h1 className="text-2xl font-bold mr-auto">Cadastros</h1>
-      </div>
-      <div className="flex gap-2">
-        <NavLink to="/cadastros/veiculos" className={({ isActive }) => `chip ${isActive ? '!bg-fg !text-bg !border-fg' : ''}`}>Veículos</NavLink>
-        <NavLink to="/cadastros/usuarios" className={({ isActive }) => `chip ${isActive ? '!bg-fg !text-bg !border-fg' : ''}`}>Usuários</NavLink>
-      </div>
+    <div className="pagina">
+      <CabecalhoPagina titulo="Cadastros" sub="A frota que entra no quadro de cada noite e as pessoas que usam o sistema." />
+      <nav className="menu-secoes" aria-label="Cadastros">
+        <NavLink to="/cadastros/veiculos" className={({ isActive }) => (isActive ? 'ativo' : '')}>Veículos</NavLink>
+        <NavLink to="/cadastros/usuarios" className={({ isActive }) => (isActive ? 'ativo' : '')}>Usuários</NavLink>
+      </nav>
       <Routes>
         <Route path="veiculos" element={<Veiculos />} />
         <Route path="usuarios" element={<Usuarios />} />
@@ -57,48 +56,53 @@ function Veiculos() {
   }, [q.data, busca, filtro]);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
-        <input className="input flex-1 min-w-48" placeholder="Buscar nº, placa ou modelo" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <button className="btn btn-primary" onClick={() => setEditando('novo')} data-testid="novo-veiculo"><IcMais /> Novo</button>
-        <button className="btn btn-soft" onClick={() => setImportar(true)} data-testid="importar-planilha"><IcUpload /> Importar planilha</button>
-        <a className="btn btn-ghost" href="/api/veiculos/planilha?frota=1" download title="Baixar a frota em Excel"><IcDownload /> Exportar</a>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="search" className="input !min-h-11 flex-1 min-w-[min(100%,16rem)] max-w-md" placeholder="Buscar nº, placa ou modelo" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar veículo" />
+        <div className="flex flex-wrap gap-2 ml-auto">
+          <a className="btn btn-ghost" href="/api/veiculos/planilha?frota=1" download title="Baixar a frota em Excel"><IcDownload /> Exportar</a>
+          <button className="btn btn-ghost" onClick={() => setImportar(true)} data-testid="importar-planilha"><IcUpload /> Importar planilha</button>
+          <button className="btn btn-primary" onClick={() => setEditando('novo')} data-testid="novo-veiculo"><IcMais /> Novo veículo</button>
+        </div>
       </div>
-      <div className="flex gap-2 overflow-x-auto">
-        {FILTROS.map(([k, t]) => (
-          <button key={k} className="chip shrink-0" aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="segmentado max-w-full overflow-x-auto flex-nowrap">
+          {FILTROS.map(([k, t]) => (
+            <button key={k} type="button" className="shrink-0" aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>
+          ))}
+        </div>
+        <span className="text-sm text-muted">{lista.length} veículo(s)</span>
       </div>
-      <div className="card overflow-x-auto">
-        <table className="tabela">
+      <div className="card overflow-hidden tabela-wrap">
+        <table className="tabela tabela-cards">
           <thead>
-            <tr><th>Nº</th><th>Tipo</th><th className="hidden tab:table-cell">Modelo</th><th className="hidden desk:table-cell">Placa</th><th className="n">Diesel</th><th className="n hidden tab:table-cell">ARLA</th><th className="hidden desk:table-cell">Opções</th><th>Último abast.</th></tr>
+            <tr><th>Nº</th><th>Tipo</th><th>Modelo</th><th className="hidden desk:table-cell">Placa</th><th className="n">Diesel (L)</th><th className="n">ARLA (L)</th><th className="hidden wide:table-cell">Opções</th><th>Último abast.</th></tr>
           </thead>
           <tbody>
             {q.isLoading && <tr><td colSpan={8}><div className="skeleton h-8" /></td></tr>}
             {lista.map((v) => (
               <tr key={v.id} className="clicavel" onClick={() => setEditando(v)}>
-                <td className="num text-lg">{v.numero_ordem}{!v.ativo && <span className="pill pill-muted ml-1">inativo</span>}</td>
-                <td>{TIPO_LABEL[v.tipo]}</td>
-                <td className="hidden tab:table-cell text-sm">{v.modelo}</td>
-                <td className="hidden desk:table-cell">{v.placa}</td>
-                <td className="n">{formatLitros(v.tanque_diesel_l)}</td>
-                <td className="n hidden tab:table-cell">{v.tanque_arla_l ? formatLitros(v.tanque_arla_l) : '—'}</td>
-                <td className="hidden desk:table-cell text-xs">
-                  {[v.usa_roleta && 'roleta', v.usa_arla && 'ARLA', v.abastecimento_diario_obrigatorio && 'diário', v.controla_pendencia && 'lista diária'].filter(Boolean).join(' · ')}
+                <td className="num cel-titulo">{v.numero_ordem}{!v.ativo && <span className="pill pill-muted">inativo</span>}</td>
+                <td data-rotulo="Tipo">{TIPO_LABEL[v.tipo]}</td>
+                <td data-rotulo="Modelo">{v.modelo || '—'}</td>
+                <td className="hidden desk:table-cell" data-rotulo="Placa">{v.placa || '—'}</td>
+                <td className="n" data-rotulo="Tanque diesel">{formatLitros(v.tanque_diesel_l)}</td>
+                <td className="n" data-rotulo="Tanque ARLA">{v.tanque_arla_l ? formatLitros(v.tanque_arla_l) : '—'}</td>
+                <td className="hidden wide:table-cell text-sm text-muted">
+                  {[v.usa_roleta && 'roleta', v.usa_arla && 'ARLA', v.abastecimento_diario_obrigatorio && 'diário', v.controla_pendencia && 'lista diária'].filter(Boolean).join(', ')}
                 </td>
-                <td className="whitespace-nowrap">
+                <td className="whitespace-nowrap" data-rotulo="Último abast.">
                   {v.ultimo_abastecimento ? formatDataBR(v.ultimo_abastecimento.slice(0, 10)) : '—'}
                   {v.situacao_at === 'critico' && <span className="pill pill-bad ml-1">{v.dias_sem_abastecer ?? '?'} d</span>}
                   {v.situacao_at === 'atencao' && <span className="pill pill-warn ml-1">{v.dias_sem_abastecer} d</span>}
                 </td>
               </tr>
             ))}
-            {!q.isLoading && !lista.length && <tr><td colSpan={8} className="text-muted">Nenhum veículo.</td></tr>}
+            {!q.isLoading && !lista.length && <tr><td colSpan={8} className="vazio cel-largo"><b>Nenhum veículo.</b>Mude a busca ou o filtro, ou cadastre um novo veículo.</td></tr>}
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-muted">{lista.length} veículo(s). Veículo com lançamentos não é excluído: só inativado.</p>
+      <p className="text-sm text-muted">Veículo com lançamentos não é excluído: só inativado.</p>
       {editando && <FormVeiculo v={editando === 'novo' ? null : editando} aoFechar={() => setEditando(null)} aoHistorico={(id) => { setEditando(null); setParams({ historico: id }); }} />}
       {importar && <ImportarPlanilha aoFechar={() => setImportar(false)} />}
       {historico && <HistoricoVeiculo id={historico} aoFechar={() => setParams({})} />}
@@ -312,18 +316,18 @@ function HistoricoVeiculo({ id, aoFechar }: { id: string; aoFechar: () => void }
     <Sheet aberto aoFechar={aoFechar} largo titulo={q.data ? <>Histórico · <span className="num text-2xl">{q.data.veiculo.numero_ordem}</span></> : 'Histórico'} id="historico">
       {!q.data ? <div className="skeleton h-40" /> : (
         <div className="overflow-auto max-h-[65dvh]">
-          <table className="tabela">
+          <table className="tabela tabela-cards">
             <thead><tr><th>Data</th><th>Situação</th><th className="n">Diesel</th><th className="n">ARLA</th><th className="n">Roleta</th><th className="n">Pass.</th><th>Quem</th></tr></thead>
             <tbody>
               {q.data.historico.map((h) => (
                 <tr key={h.data_referencia}>
-                  <td>{formatDataBR(h.data_referencia)}</td>
-                  <td className={h.situacao === 'NAO_ABASTECIDO' ? 'text-bad font-bold' : ''}>{SITUACAO_LABEL[h.situacao]}{h.motivo ? ` · ${h.motivo}` : ''}</td>
-                  <td className="n">{formatLitros(h.diesel_l)}</td>
-                  <td className="n">{formatLitros(h.arla_l)}</td>
-                  <td className="n">{h.roleta !== null ? formatInteiro(h.roleta) : '—'}</td>
-                  <td className="n">{h.passageiros !== null ? formatInteiro(h.passageiros) : '—'}</td>
-                  <td className="text-sm">{h.abastecedor ?? h.ciencia_por_nome ?? ''}</td>
+                  <td className="num cel-titulo">{formatDataBR(h.data_referencia)}</td>
+                  <td className="cel-largo" data-rotulo="Situação"><span className={h.situacao === 'NAO_ABASTECIDO' ? 'text-bad font-bold' : ''}>{SITUACAO_LABEL[h.situacao]}{h.motivo ? ` · ${h.motivo}` : ''}</span></td>
+                  <td className="n" data-rotulo="Diesel (L)">{formatLitros(h.diesel_l)}</td>
+                  <td className="n" data-rotulo="ARLA (L)">{formatLitros(h.arla_l)}</td>
+                  <td className="n" data-rotulo="Roleta">{h.roleta !== null ? formatInteiro(h.roleta) : '—'}</td>
+                  <td className="n" data-rotulo="Passageiros">{h.passageiros !== null ? formatInteiro(h.passageiros) : '—'}</td>
+                  <td data-rotulo="Quem">{h.abastecedor ?? h.ciencia_por_nome ?? '—'}</td>
                 </tr>
               ))}
               {!q.data.historico.length && <tr><td colSpan={7} className="text-muted">Sem histórico.</td></tr>}
@@ -374,20 +378,23 @@ function Usuarios() {
     onError: (e) => toast(mensagemErro(e), 'erro'),
   });
   return (
-    <div className="flex flex-col gap-3">
-      <div><button className="btn btn-primary" onClick={() => setEdit('novo')} data-testid="novo-usuario"><IcMais /> Novo usuário</button></div>
-      <div className="card overflow-x-auto">
-        <table className="tabela">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-muted">{q.data?.length ?? 0} usuário(s). Inativos não conseguem entrar.</span>
+        <button className="btn btn-primary" onClick={() => setEdit('novo')} data-testid="novo-usuario"><IcMais /> Novo usuário</button>
+      </div>
+      <div className="card overflow-hidden tabela-wrap">
+        <table className="tabela tabela-cards">
           <thead><tr><th>Nome</th><th>Login</th><th>Perfil</th><th>Situação</th><th className="hidden tab:table-cell">Último acesso</th><th></th></tr></thead>
           <tbody>
             {q.data?.map((u) => (
               <tr key={u.id}>
-                <td className="font-semibold">{u.nome}</td>
-                <td>{u.login}</td>
-                <td>{ROTULO_PERFIL[u.perfil]}</td>
-                <td>{u.ativo ? <span className="pill pill-ok">ativo</span> : <span className="pill pill-muted">inativo</span>}{u.trocar_senha && <span className="pill pill-warn ml-1">senha provisória</span>}</td>
-                <td className="hidden tab:table-cell text-sm">{u.ultimo_acesso ? formatDataHoraBR(u.ultimo_acesso) : '—'}</td>
-                <td className="text-right whitespace-nowrap">
+                <td className="font-semibold cel-titulo !text-[1.02rem]">{u.nome}</td>
+                <td data-rotulo="Login">{u.login}</td>
+                <td data-rotulo="Perfil">{ROTULO_PERFIL[u.perfil]}</td>
+                <td data-rotulo="Situação"><span className="flex flex-wrap gap-1">{u.ativo ? <span className="pill pill-ok">ativo</span> : <span className="pill pill-muted">inativo</span>}{u.trocar_senha && <span className="pill pill-warn">senha provisória</span>}</span></td>
+                <td data-rotulo="Último acesso" className="whitespace-nowrap">{u.ultimo_acesso ? formatDataHoraBR(u.ultimo_acesso) : '—'}</td>
+                <td className="text-right whitespace-nowrap cel-acoes">
                   <button className="btn btn-ghost btn-sm mr-1" onClick={() => setEdit(u)}>Editar</button>
                   <button className="btn btn-ghost btn-sm mr-1" onClick={() => confirm(`Gerar nova senha provisória para ${u.nome}? As sessões abertas serão encerradas.`) && resetar.mutate(u)}>Resetar senha</button>
                   {u.id !== usuario?.id && <button className="btn btn-soft btn-sm" onClick={() => alternar.mutate(u)}>{u.ativo ? 'Inativar' : 'Ativar'}</button>}

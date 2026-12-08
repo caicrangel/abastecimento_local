@@ -9,37 +9,41 @@ import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { preferencias, type FonteAparelho, type TemaAparelho } from '../lib/tema';
 import type { ItemQuadro } from '../lib/tipos';
+import { CabecalhoPagina } from '../components/Pagina';
 import { Quadro } from '../components/Quadro';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
 import { IcDescer, IcLixo, IcMais, IcSubir } from '../components/Icones';
 
 interface RespConfig { config: Config; padrao: Config; colunas_r2: { campo: string; titulo: string }[]; personalizadas: string[] }
-type Sec = { rota: string; titulo: string; chaves: (keyof Config)[] };
+type Sec = { rota: string; titulo: string; chaves: (keyof Config)[]; desc?: string };
 
 /** Seções da aba — cada uma lista as chaves de configuração que edita (usado para "restaurar padrão"). */
 const SECOES: Sec[] = [
-  { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'] },
-  { rota: 'movimento', titulo: 'Movimento', chaves: ['abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'] },
-  { rota: 'lancamento', titulo: 'Lançamento', chaves: ['atalhos_arla', 'pedir_km', 'exigir_foto', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s', 'motivos_roleta_nao_lida', 'campos_extras'] },
-  { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'roleta_salto_max', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'] },
-  { rota: 'motivos', titulo: 'Motivos de não abastecimento', chaves: [] },
-  { rota: 'tipos', titulo: 'Tipos de veículo', chaves: ['tipos_padrao'] },
-  { rota: 'relatorios', titulo: 'Relatórios', chaves: ['r2_layout_planilha'] },
-  { rota: 'fotos', titulo: 'Fotos', chaves: ['retencao_fotos_dias', 'foto_lado_max_px', 'foto_qualidade'] },
-  { rota: 'aparelho', titulo: 'Este aparelho', chaves: [] },
-  { rota: 'sistema', titulo: 'Sistema e auditoria', chaves: [] },
+  { rota: 'aparencia', titulo: 'Aparência e layout', chaves: ['aparencia'], desc: 'Nome, cores, tema e painel' },
+  { rota: 'movimento', titulo: 'Movimento', chaves: ['abastecedor_reabre_no_plantao', 'abastecedor_corrige_no_plantao'], desc: 'Reabrir e corrigir no plantão' },
+  { rota: 'lancamento', titulo: 'Lançamento', chaves: ['atalhos_arla', 'pedir_km', 'exigir_foto', 'confirmar_antes_de_salvar', 'fila_offline', 'intervalo_atualizacao_s', 'motivos_roleta_nao_lida', 'campos_extras'], desc: 'Foto, atalhos e campos extras' },
+  { rota: 'limites', titulo: 'Limites e alertas', chaves: ['janela_correcao_min', 'roleta_salto_max', 'diesel_alto_pct', 'at_dias_atencao', 'at_dias_critico', 'movimentos_sem_abastecer_alerta', 'diario_obrigatorio_tanque_min'], desc: 'Janelas, saltos e alertas de AT' },
+  { rota: 'motivos', titulo: 'Motivos de não abastecimento', chaves: [], desc: 'Lista usada ao marcar não abastecido' },
+  { rota: 'tipos', titulo: 'Tipos de veículo', chaves: ['tipos_padrao'], desc: 'Padrões por ônibus, apoio e máquina' },
+  { rota: 'relatorios', titulo: 'Relatórios', chaves: ['r2_layout_planilha'], desc: 'Colunas da planilha R2' },
+  { rota: 'fotos', titulo: 'Fotos', chaves: ['retencao_fotos_dias', 'foto_lado_max_px', 'foto_qualidade'], desc: 'Retenção, tamanho e qualidade' },
+  { rota: 'aparelho', titulo: 'Este aparelho', chaves: [], desc: 'Tema e fonte só neste aparelho' },
+  { rota: 'sistema', titulo: 'Sistema e auditoria', chaves: [], desc: 'Versão, backup e auditoria' },
 ];
 
 export function Configuracoes() {
   const q = useQuery({ queryKey: ['config-admin'], queryFn: () => api<RespConfig>('/api/configuracoes') });
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">Configurações</h1>
-      <div className="grid gap-4 desk:grid-cols-[230px_1fr] items-start">
-        <nav className="flex desk:flex-col gap-2 overflow-x-auto desk:sticky desk:top-4 -mx-1 px-1 pb-1" aria-label="Seções de configuração">
+    <div className="pagina">
+      <CabecalhoPagina titulo="Configurações" sub="Regras do sistema valem para todos. As de “Este aparelho” só mudam o aparelho em uso." />
+      <div className="grid gap-5 desk:grid-cols-[250px_minmax(0,1fr)] items-start">
+        <nav className="menu-secoes vertical" aria-label="Seções de configuração">
           {SECOES.map((s) => (
-            <NavLink key={s.rota} to={`/configuracoes/${s.rota}`} className={({ isActive }) => `chip shrink-0 desk:justify-start ${isActive ? '!bg-fg !text-bg !border-fg' : ''}`}>{s.titulo}</NavLink>
+            <NavLink key={s.rota} to={`/configuracoes/${s.rota}`} className={({ isActive }) => (isActive ? 'ativo' : '')}>
+              <span>{s.titulo}</span>
+              {s.desc && <span className="desc">{s.desc}</span>}
+            </NavLink>
           ))}
         </nav>
         <div className="min-w-0">
@@ -103,7 +107,7 @@ function Editor({ dados, sec, render }: { dados: RespConfig; sec: Sec; render: (
   return (
     <div className="flex flex-col gap-4 pb-28">
       <div className="flex items-center gap-2 flex-wrap">
-        <h2 className="text-xl font-bold mr-auto">{sec.titulo}</h2>
+        <h2 className="font-display font-bold text-2xl mr-auto">{sec.titulo}</h2>
         {personalizada && <span className="pill pill-muted">personalizado</span>}
       </div>
       {render(c, set)}
@@ -121,9 +125,9 @@ function Editor({ dados, sec, render }: { dados: RespConfig; sec: Sec; render: (
 
 function Grupo({ titulo, dica, children }: { titulo: string; dica?: ReactNode; children: ReactNode }) {
   return (
-    <section className="card p-4 flex flex-col gap-3">
+    <section className="card card-pad flex flex-col gap-4">
       <div>
-        <h3 className="font-bold text-lg leading-tight">{titulo}</h3>
+        <h3 className="font-bold text-[1.05rem] leading-tight">{titulo}</h3>
         {dica && <p className="text-sm text-muted mt-0.5">{dica}</p>}
       </div>
       {children}
@@ -295,7 +299,7 @@ function SecAparencia({ c, set }: { c: Config; set: Setter }) {
         <Linha rotulo="Cantos"><Opcoes nome="Cantos" valor={a.cantos} aoMudar={(v) => s('cantos', v)} opcoes={[['retos', 'Retos'], ['suaves', 'Suaves'], ['arredondados', 'Arredondados']]} /></Linha>
       </Grupo>
       <Grupo titulo="Quadro da frota" dica="Como os números aparecem no quadro verde/vermelho">
-        <div className="card !bg-surface-2 p-3 max-w-[480px]"><Quadro itens={quadroExemplo(a)} /></div>
+        <div className="card !bg-surface-2 p-3 max-w-[480px] overflow-x-auto"><Quadro itens={quadroExemplo(a)} /></div>
         <Linha rotulo="Colunas no celular"><Numero valor={a.quadro_colunas_celular} min={6} max={12} aoMudar={(v) => s('quadro_colunas_celular', v)} sufixo="colunas" /></Linha>
         <Linha rotulo="Tamanho da célula" dica="Tablet e computador"><Opcoes nome="Tamanho da célula" valor={a.quadro_tamanho_celula} aoMudar={(v) => s('quadro_tamanho_celula', v)} opcoes={[['pequena', 'Pequena'], ['normal', 'Normal'], ['grande', 'Grande']]} /></Linha>
         <Linha rotulo="Rótulo da célula"><Opcoes nome="Rótulo" valor={a.quadro_rotulo} aoMudar={(v) => s('quadro_rotulo', v)} opcoes={[['sufixo', 'Últimos dígitos'], ['completo', 'Número completo']]} /></Linha>
@@ -528,7 +532,7 @@ function SecMotivos() {
   };
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-xl font-bold">Motivos de não abastecimento</h2>
+      <h2 className="font-display font-bold text-2xl">Motivos de não abastecimento</h2>
       <p className="text-sm text-muted -mt-2">Aparecem quando um veículo é marcado como ‘não abasteceu’. Motivo já usado não pode ser excluído, só desativado. Salva na hora.</p>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (novo.trim()) criar.mutate(); }}>
         <input className="input flex-1" placeholder="Novo motivo (ex.: Em vistoria)" value={novo} maxLength={80} onChange={(e) => setNovo(e.target.value)} data-testid="novo-motivo" />
@@ -650,7 +654,7 @@ function SecAparelho() {
   const [fonte, setFonte] = useState<FonteAparelho>(preferencias.fonte());
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-xl font-bold">Este aparelho</h2>
+      <h2 className="font-display font-bold text-2xl">Este aparelho</h2>
       <p className="text-sm text-muted -mt-2">Vale só para este celular/computador, para qualquer usuário. Não precisa salvar. Abastecedores também acessam pelo menu do usuário.</p>
       <Grupo titulo="Tema">
         <Opcoes nome="Tema do aparelho" valor={tema} aoMudar={(v) => { preferencias.setTema(v); setTema(v); }} opcoes={[['config', 'Seguir o sistema'], ['auto', 'Automático'], ['claro', 'Claro'], ['escuro', 'Escuro']]} />
@@ -677,7 +681,7 @@ function SecSistema() {
   const mb = (b: number) => `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-xl font-bold">Sistema e auditoria</h2>
+      <h2 className="font-display font-bold text-2xl">Sistema e auditoria</h2>
       <Grupo titulo="Situação">
         {!s.data ? <div className="skeleton h-20" /> : (
           <div className="grid grid-cols-2 tab:grid-cols-4 gap-3 text-sm">

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { formatDataBR, formatHoraBR } from '@cbh/shared';
@@ -74,11 +75,8 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
     },
   });
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <p className="text-muted font-semibold uppercase tracking-wide text-sm">Sem movimento aberto</p>
-        <h1 className="text-3xl font-bold">Movimento de <span className="num text-[1.2em]">{data}</span></h1>
-      </div>
+    <div className="pagina">
+      <CabecalhoPagina titulo={<>Movimento de <span className="num">{data}</span></>} sub="Nenhum movimento aberto agora. Inicie o da noite para liberar o quadro da frota." />
       {erro && (
         <div className="card card-pad border-bad border-2 flex gap-3 items-start" role="alert" data-testid="erro-abrir">
           <IcAlerta className="text-bad shrink-0" />
@@ -101,7 +99,7 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
       )}
       <div className="grid gap-4 desk:grid-cols-[1fr_320px]">
         <div className="card card-pad">
-          <p className="font-semibold mb-3">{n} veículos entram no movimento</p>
+          <TituloSecao titulo={`${n} veículos entram no movimento`} />
           {e.quadro && <Quadro itens={e.quadro.itens} desabilitado />}
         </div>
         <ResumoUltimo u={e.ultimo} />
