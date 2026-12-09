@@ -1,7 +1,9 @@
 # Perfil "https" do docker compose. Ative com: docker compose --profile https up -d
-# Acesse por https://HTTPS_IP:8443 ou https://HTTPS_HOST:8443 depois de instalar o certificado raiz (ver README).
+# Acesse por https://HTTPS_IP:HTTPS_PORT ou https://HTTPS_HOST:HTTPS_PORT depois de instalar o certificado raiz (ver README).
 {
 	auto_https disable_redirects
+	# quem acessa pelo IP não envia o nome do servidor (SNI); sem isto o Caddy recusa a conexão
+	default_sni {$HTTPS_IP}
 }
 
 {$HTTPS_HOST}:443, {$HTTPS_IP}:443 {

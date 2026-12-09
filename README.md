@@ -205,11 +205,26 @@ Necessário apenas para instalar como app de verdade e abrir sem rede. No `.env`
 docker compose --profile https up -d
 ```
 
-Acesse `https://IP-DO-SERVIDOR:8443`. Para os celulares confiarem, exporte o certificado raiz do Caddy e instale em cada aparelho (Android: Configurações → Segurança → Instalar certificado CA):
+Acesse `https://IP-DO-SERVIDOR:8443` (ou a porta de `HTTPS_PORT`), sempre com `https://` na frente.
+
+### Certificado confiável nos aparelhos
+
+O Caddy cria uma autoridade certificadora própria. Até ela ser instalada, o navegador mostra o certificado como **não válido** (dá para continuar, mas o app não instala e o aviso aparece sempre). Instale **o certificado raiz** uma vez em cada aparelho:
 
 ```bash
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-raiz.crt
 ```
+
+Passe o `caddy-raiz.crt` para o aparelho (e-mail, WhatsApp, cabo, pasta compartilhada) e:
+
+- **Android:** Configurações → Segurança (ou Segurança e privacidade) → Mais configurações → Criptografia e credenciais → Instalar certificado → **Certificado CA**. O nome do menu muda um pouco entre marcas; procure por “certificado CA” na busca das Configurações.
+- **iPhone/iPad:** abra o arquivo e toque em Permitir; em Ajustes → Geral → VPN e Gerenciamento de Dispositivo, instale o perfil. Depois, em Ajustes → Geral → Sobre → **Ajustes de Confiança de Certificados**, ative a confiança total para “Caddy Local Authority”. Sem este último passo o Safari continua mostrando como não válido.
+- **Windows:** dê dois cliques no arquivo → Instalar certificado → Máquina local → “Colocar todos os certificados no repositório a seguir” → **Autoridades de Certificação Raiz Confiáveis**. Feche e abra o navegador.
+- **Linux (Chrome):** Configurações → Privacidade e segurança → Segurança → Gerenciar certificados → Autoridades → Importar, marcando “Confiar neste certificado para identificar sites”.
+
+Depois de instalar, feche a aba e abra o endereço de novo.
+
+O certificado do site vale poucas horas e o Caddy renova sozinho; o raiz vale 10 anos e **não muda** enquanto o volume `caddy_data` existir. Se o volume for apagado (`docker compose down -v`), o Caddy cria outra autoridade e será preciso instalar o novo raiz em todos os aparelhos.
 
 ## 9. Problemas comuns
 
@@ -220,6 +235,10 @@ docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-raiz.
 | Pasta de backups vazia | Falta `sudo chown -R 999:999 dados/backups`. |
 | Celular não abre o sistema | Rede/firewall. No servidor: `curl http://IP:8080/api/health`. Confira o `ufw` e se o celular está no mesmo Wi-Fi/VLAN. |
 | "Muitas tentativas" no login | 5 senhas erradas em 15 min bloqueiam aquele usuário naquele aparelho por 15 min. Espere ou peça ao admin para resetar a senha. |
+| HTTPS: `ERR_CONNECTION_REFUSED` | O Caddy não está rodando: suba com `docker compose --profile https up -d` e confira em `docker compose ps`. |
+| HTTPS: `ERR_SSL_PROTOCOL_ERROR` ao abrir pelo IP | `Caddyfile` sem `default_sni` (versões antigas). Atualize o `Caddyfile` e rode `docker compose --profile https restart caddy`. |
+| HTTPS: certificado “não válido” | Falta instalar o certificado raiz no aparelho (seção 8). |
+| Login não funciona por `http://` | Com `COOKIE_SECURE=true` o login só funciona pelo endereço `https://`. |
 | Hora errada nos lançamentos | Ajuste `TZ` no `.env` e o relógio do servidor (`timedatectl`). |
 
 ---
