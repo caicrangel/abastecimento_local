@@ -23,7 +23,7 @@ test('campos do lançamento: renomear, ordem, foto opcional e km ligado valem no
     // km ligado e obrigatório
     await admin.getByTestId('ligar-campo-km').check();
     await admin.getByTestId('editar-campo-km').click();
-    await admin.getByTestId('cfg-sis-km').getByRole('radio', { name: 'Obrigatório' }).click();
+    await admin.getByTestId('cfg-sis-km').getByRole('radio', { name: 'Obrigatório', exact: true }).click();
     await admin.getByTestId('fechar-campo').click();
     await admin.getByTestId('salvar-config').click();
     await expect(admin.getByTestId('salvar-config')).toBeDisabled();

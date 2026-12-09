@@ -84,7 +84,8 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                 const valeTipo = vale(l.c.tipos_veiculo, filtro);
                 const apagado = !ligado || !valeTipo;
                 const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '');
-                const preench = l.c.obrigatorio ? (l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : 'Obrigatório') : 'Opcional';
+                const depois = l.sistema && 'concluir_depois' in l.c && l.c.concluir_depois;
+                const preench = !l.c.obrigatorio ? 'Opcional' : depois ? 'Obrigatório, pode concluir depois' : l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : 'Obrigatório';
                 const sufixoCadastro = l.sistema && (l.id === 'roleta' || l.id === 'arla') ? ' · conforme o cadastro do veículo' : '';
                 return (
                   <tr key={l.chave} className={apagado ? 'opacity-55' : ''} data-testid={`linha-campo-${l.id}`}>
@@ -191,10 +192,22 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
         {(id === 'roleta' || id === 'arla') && <p className="text-xs text-muted">Além do tipo, vale o cadastro de cada veículo (“{id === 'roleta' ? 'Tem roleta' : 'Usa ARLA'}”), para exceções como ônibus sem catraca.</p>}
       </div>
       <div className="filtro"><span>Preenchimento</span>
-        <Opcoes nome="Preenchimento" valor={campo.obrigatorio ? 's' : 'n'} opcoes={[['s', 'Obrigatório'], ['n', 'Opcional']]} aoMudar={(v) => mudar({ obrigatorio: v === 's' })} />
+        <Opcoes
+          nome="Preenchimento"
+          valor={!campo.obrigatorio ? 'n' : campo.concluir_depois ? 'd' : 's'}
+          opcoes={[['s', 'Obrigatório'], ['d', 'Obrigatório, pode concluir depois'], ['n', 'Opcional']]}
+          aoMudar={(v) => mudar({ obrigatorio: v !== 'n', concluir_depois: v === 'd' })}
+        />
+        {campo.obrigatorio && campo.concluir_depois && (
+          <p className="text-xs text-muted" data-testid="explica-concluir">
+            Pode ficar em branco na hora de lançar (ex.: anotado só no fim do abastecimento). O veículo fica <b className="text-conc">laranja</b> no quadro, com o botão “Concluir lançamento”, e o movimento só fecha depois de completar.
+          </p>
+        )}
         {id === 'roleta' && (
           <p className="text-xs text-muted">
-            {campo.obrigatorio
+            {campo.obrigatorio && campo.concluir_depois
+              ? 'Ao concluir, anota a leitura ou marca “não consegui ler” com um motivo.'
+              : campo.obrigatorio
               ? 'Obrigatória: o abastecedor anota a leitura ou marca “não consegui ler” com um motivo, e o movimento só fecha com todas as leituras.'
               : 'Opcional: pode ficar em branco; o fechamento não cobra a leitura.'}
           </p>

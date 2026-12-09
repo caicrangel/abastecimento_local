@@ -22,7 +22,7 @@ interface Ind {
 }
 interface Dash {
   movimento: ResumoMovimento | null;
-  progresso: { total: number; abastecidos: number; nao_abastecidos: number; pendentes: number; pct: number; ritmo_hora: number; previsao_termino: string | null; fora_da_lista: number } | null;
+  progresso: { total: number; abastecidos: number; nao_abastecidos: number; pendentes: number; pct: number; ritmo_hora: number; previsao_termino: string | null; fora_da_lista: number; a_concluir?: number } | null;
   indicadores: Ind | null;
   comparacao: (Ind & { movimentos: number }) | null;
   alertas: { nivel: 'critico' | 'atencao'; tipo: string; titulo: string; detalhe?: string; veiculos?: string[] }[];
@@ -80,7 +80,9 @@ export function PainelAdmin() {
         </dl>
         {aberto && (
           <p className="text-sm text-muted mt-3">
-            {d.progresso.pendentes === 0 ? (
+            {d.progresso.pendentes === 0 && d.progresso.a_concluir ? (
+              <span className="text-conc font-bold">Falta concluir {d.progresso.a_concluir} lançamento{d.progresso.a_concluir > 1 ? 's' : ''} (laranja no quadro)</span>
+            ) : d.progresso.pendentes === 0 ? (
               <span className="text-ok font-bold inline-flex items-center gap-1"><IcCheck tamanho={18} /> Frota toda conferida</span>
             ) : d.progresso.previsao_termino ? (
               <>Previsão de término no ritmo atual: <b className="text-fg">{formatHoraBR(d.progresso.previsao_termino)}</b></>

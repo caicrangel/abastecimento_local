@@ -741,6 +741,56 @@ describe('campos do lançamento configuráveis', () => {
   });
 });
 
+describe('concluir lançamento depois (laranja)', () => {
+  const concluir = (id: string, cookie: string, campos: Record<string, string | number>) => {
+    const m = multipart(Object.fromEntries(Object.entries(campos).map(([k, v]) => [k, String(v)])));
+    return app.inject({ method: 'POST', url: `/api/abastecimentos/${id}/concluir`, payload: m.payload, headers: { ...m.headers, cookie } });
+  };
+
+  it('diesel e ARLA "pode concluir depois": salva em branco, fica laranja, bloqueia o fechamento e outro abastecedor conclui', async () => {
+    const cs = (await get('/api/configuracoes', admin)).json().config.campos_sistema;
+    const r = await app.inject({
+      method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin },
+      payload: { campos_sistema: { ...cs, diesel: { ...cs.diesel, concluir_depois: true }, arla: { ...cs.arla, concluir_depois: true } } },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const [v, v2] = await criarVeiculos(2);
+    const mov = await abrir();
+    const l = await lancar(app, marcos, { veiculo_id: v.id, roleta: 1 });
+    expect(l.statusCode, l.body).toBe(201);
+    expect(l.json()).toMatchObject({ diesel_l: null, arla_l: null, a_concluir: ['arla', 'diesel'] });
+    const l2 = await lancar(app, marcos, { veiculo_id: v2.id, roleta: 1, diesel_l: 40, arla_l: 0 });
+    expect(l2.json().a_concluir).toEqual([]);
+
+    const q = (await get('/api/movimentos/atual', marcos)).json().quadro;
+    expect(q.itens.find((i: { veiculo_id: string }) => i.veiculo_id === v.id).a_concluir).toEqual(['arla', 'diesel']);
+    expect(q.resumo.a_concluir).toBe(1);
+
+    const f = await post(`/api/movimentos/${mov.id}/fechar`, admin);
+    expect(f.statusCode).toBe(409);
+    expect(f.json().erro).toBe('LANCAMENTOS_A_CONCLUIR');
+
+    const id = l.json().id;
+    expect((await concluir(id, joana, { diesel_l: '50' })).statusCode).toBe(400); // falta o ARLA
+    expect((await concluir(id, joana, { diesel_l: '9999', arla_l: '3' })).statusCode).toBe(400); // acima do tanque
+    const ok = await concluir(id, joana, { diesel_l: '50,5', arla_l: '3' });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json()).toMatchObject({ diesel_l: 50.5, arla_l: 3, a_concluir: [] });
+    expect(ok.json().flags).not.toContain('EDITADO');
+    expect((await concluir(id, joana, { diesel_l: '10', arla_l: '1' })).statusCode).toBe(409); // já completo
+    const aud = await prisma.auditoria.findFirst({ where: { entidade_id: id, acao: 'CONCLUIR' } });
+    expect(aud).not.toBeNull();
+
+    expect((await post(`/api/movimentos/${mov.id}/fechar`, admin)).statusCode).toBe(200);
+  });
+
+  it('sem "pode concluir depois" o obrigatório continua recusando vazio', async () => {
+    const [v] = await criarVeiculos(1);
+    await abrir();
+    expect((await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0 })).statusCode).toBe(400);
+  });
+});
+
 describe('logo do sistema', () => {
   it('envia, serve com cache, vale ao salvar a aparência e some ao restaurar', async () => {
     const dados = `data:image/jpeg;base64,${(await fotoJpeg()).toString('base64')}`;

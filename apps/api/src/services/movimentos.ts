@@ -11,6 +11,7 @@ import {
   FLAGS,
   verificarFechamento,
   type Config,
+  camposAConcluir,
   exigeCampo,
   pedeCampo,
 } from '@cbh/shared';
@@ -196,13 +197,36 @@ export async function abrirMovimento(usuarioId: string, agora = new Date()) {
   });
 }
 
+/** Campos obrigatórios em branco de um lançamento (veículo laranja, "falta concluir"). */
+export function aConcluirDe(
+  cfg: Config,
+  v: { tipo: string; usa_roleta: boolean; usa_arla: boolean },
+  a: { diesel_l: unknown; arla_l: unknown; odometro_km: number | null; foto_path: string; foto_bytes: number | null } | null | undefined,
+  l: { roleta: unknown; roleta_nao_lida_motivo: string | null },
+): string[] {
+  if (!a) return [];
+  return camposAConcluir(cfg, v, {
+    diesel_l: num(a.diesel_l as never),
+    arla_l: num(a.arla_l as never),
+    odometro_km: a.odometro_km,
+    roleta: num(l.roleta as never),
+    roleta_nao_lida_motivo: l.roleta_nao_lida_motivo,
+    sem_foto: a.foto_path === 'REMOVIDA' && !a.foto_bytes,
+  });
+}
+
 export async function itensConferencia(tx: Tx, movimentoId: string) {
   const cfg = await obterConfig();
-  const linhas = await tx.movimento_veiculos.findMany({
-    where: { movimento_id: movimentoId },
-    include: { veiculo: { select: { numero_ordem: true, usa_roleta: true, usa_arla: true, tipo: true } } },
-  });
+  const [linhas, abast] = await Promise.all([
+    tx.movimento_veiculos.findMany({
+      where: { movimento_id: movimentoId },
+      include: { veiculo: { select: { numero_ordem: true, usa_roleta: true, usa_arla: true, tipo: true } } },
+    }),
+    tx.abastecimentos.findMany({ where: { movimento_id: movimentoId } }),
+  ]);
+  const porVeiculo = new Map(abast.map((a) => [a.veiculo_id, a]));
   return linhas.map((l) => ({
+    a_concluir: l.situacao === 'ABASTECIDO' ? aConcluirDe(cfg, l.veiculo, porVeiculo.get(l.veiculo_id), l) : [],
     veiculo_id: l.veiculo_id,
     numero_ordem: l.veiculo.numero_ordem,
     situacao: l.situacao,
@@ -221,6 +245,10 @@ export async function fecharMovimento(movimentoId: string, usuarioId: string | n
     const v = verificarFechamento(await itensConferencia(tx, m.id));
     if (v.pendentes.length) {
       throw erro(409, 'PENDENTES_SEM_CONFERENCIA', `Ainda faltam ${v.pendentes.length} veículo(s) sem conferência.`, { pendentes: v.pendentes });
+    }
+    if (v.aConcluir.length) {
+      const nums = v.aConcluir.map((i) => i.numero_ordem).join(', ');
+      throw erro(409, 'LANCAMENTOS_A_CONCLUIR', `Falta concluir ${v.aConcluir.length} lançamento(s): ${nums}.`, { a_concluir: v.aConcluir });
     }
     if (v.leiturasFaltando.length) {
       throw erro(409, 'LEITURAS_FALTANDO', `Faltam leituras de roleta em ${v.leiturasFaltando.length} veículo(s).`, { leituras_faltando: v.leiturasFaltando });
@@ -614,6 +642,7 @@ export async function montarQuadro(movimentoId: string, usuarioId: string | null
   const cfg = await obterConfig();
   const m = await prisma.movimentos.findUniqueOrThrow({ where: { id: movimentoId } });
   const dataRef = isoData(m.data_referencia)!;
+  const aberto = m.status === 'ABERTO';
   const [linhas, abast, leituras] = await Promise.all([
     prisma.movimento_veiculos.findMany({
       where: { movimento_id: m.id },
@@ -653,6 +682,7 @@ export async function montarQuadro(movimentoId: string, usuarioId: string | null
         tanque_arla_l: num(v.tanque_arla_l),
         usa_roleta: pedeCampo(cfg, 'roleta', v),
         usa_arla: pedeCampo(cfg, 'arla', v),
+        a_concluir: aberto && l.situacao === 'ABASTECIDO' ? aConcluirDe(cfg, v, a, l) : [],
         diario_obrigatorio: v.abastecimento_diario_obrigatorio,
         na_lista: l.na_lista,
         situacao: l.situacao,
@@ -687,6 +717,7 @@ export async function montarQuadro(movimentoId: string, usuarioId: string | null
     abastecidos: lista.filter((i) => i.situacao === 'ABASTECIDO').length,
     nao_abastecidos: lista.filter((i) => i.situacao === 'NAO_ABASTECIDO').length,
     pendentes: lista.filter((i) => i.situacao === 'PENDENTE').length,
+    a_concluir: itens.filter((i) => i.a_concluir.length > 0).length,
     meus: usuarioId ? abast.filter((a) => a.usuario_id === usuarioId).length : 0,
     fora_da_lista: itens.length - lista.length,
     diarios_pendentes: lista.filter((i) => i.diario_obrigatorio && i.situacao === 'PENDENTE').map((i) => i.numero_ordem),
@@ -777,7 +808,7 @@ export async function estadoAtual(usuarioId: string | null) {
         na_lista: true,
         diario_obrigatorio: v.abastecimento_diario_obrigatorio,
       })),
-      resumo: { total: vs.length, abastecidos: 0, nao_abastecidos: 0, pendentes: vs.length, meus: 0, fora_da_lista: 0, diarios_pendentes: [] as string[] },
+      resumo: { total: vs.length, abastecidos: 0, nao_abastecidos: 0, pendentes: vs.length, a_concluir: 0, meus: 0, fora_da_lista: 0, diarios_pendentes: [] as string[] },
     };
   }
   return {

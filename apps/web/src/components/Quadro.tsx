@@ -83,9 +83,10 @@ export function Quadro({ itens, compacto, desabilitado, selecionando, selecionad
   return (
     <div className={`quadro ${compacto ? 'compacto' : ''} ${selecionando ? 'selecionando' : ''}`} data-testid="quadro" role="grid" aria-label="Quadro da frota">
       {itens.map((i) => {
-        const cls = i.situacao === 'ABASTECIDO' ? 'ok' : i.situacao === 'NAO_ABASTECIDO' ? 'bad' : '';
+        const concluir = i.situacao === 'ABASTECIDO' && !!i.a_concluir?.length;
+        const cls = concluir ? 'conc' : i.situacao === 'ABASTECIDO' ? 'ok' : i.situacao === 'NAO_ABASTECIDO' ? 'bad' : '';
         const sel = selecionados?.has(i.veiculo_id);
-        const titulo = `${i.numero_ordem} — ${i.situacao === 'ABASTECIDO' ? 'abastecido' : i.situacao === 'NAO_ABASTECIDO' ? 'NÃO ABASTECIDO' : 'falta'}${i.diario_obrigatorio ? ' (abastecimento diário obrigatório)' : ''}`;
+        const titulo = `${i.numero_ordem} — ${concluir ? 'falta concluir o lançamento' : i.situacao === 'ABASTECIDO' ? 'abastecido' : i.situacao === 'NAO_ABASTECIDO' ? 'NÃO ABASTECIDO' : 'falta'}${i.diario_obrigatorio ? ' (abastecimento diário obrigatório)' : ''}`;
         return (
           <button
             key={i.veiculo_id}
@@ -93,6 +94,7 @@ export function Quadro({ itens, compacto, desabilitado, selecionando, selecionad
             role="gridcell"
             className={`celula ${cls} ${i.rotulo_completo ? 'pequeno' : ''} ${!i.na_lista ? 'fora' : ''} ${sel ? 'sel' : ''} ${pulsos.has(i.veiculo_id) ? 'pulso' : ''}`}
             data-situacao={i.situacao}
+            data-concluir={concluir || undefined}
             data-numero={i.numero_ordem}
             aria-pressed={selecionando ? !!sel : undefined}
             aria-label={titulo}
@@ -119,6 +121,7 @@ export function LegendaQuadro() {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
       <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3.5 h-3.5 rounded-sm bg-ok" /> abastecido</span>
+      <span className="inline-flex items-center gap-1.5" data-testid="legenda-concluir"><span className="inline-block w-3.5 h-3.5 rounded-sm bg-conc" /> falta concluir o lançamento</span>
       <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3.5 h-3.5 rounded-sm border-2 border-[var(--pending-border)]" /> falta</span>
       <span className="inline-flex items-center gap-1.5"><span className="inline-block w-3.5 h-3.5 rounded-sm bg-bad" /> não abastecido</span>
       <span className="inline-flex items-center gap-1.5"><span className="inline-block w-2 h-2 rounded-full bg-bad" /> diário obrigatório</span>

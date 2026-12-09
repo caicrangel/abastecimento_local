@@ -17,6 +17,11 @@ export const campoSistemaSchema = z.object({
   exemplo: z.string().trim().max(30).optional().default(''),
   ativo: z.boolean(),
   obrigatorio: z.boolean(),
+  /**
+   * Obrigatório, mas pode ficar em branco na hora e ser completado depois (ex.: diesel/ARLA anotados no fim do
+   * abastecimento). O veículo fica laranja ("falta concluir") e o movimento não fecha até completar.
+   */
+  concluir_depois: z.boolean().optional().default(false),
   /** Tipos de veículo que pedem o campo (vazio = todos). Roleta e ARLA ainda dependem do cadastro do veículo. */
   tipos_veiculo: z.array(z.enum(TIPOS_VEICULO)).max(3),
 });
@@ -55,11 +60,11 @@ export const CAMPO_SISTEMA_INFO: Record<CampoSistemaId, { tipo: string; alimenta
 };
 
 export const CAMPOS_SISTEMA_PADRAO: CamposSistema = {
-  roleta: { rotulo: 'Roleta', dica: '', exemplo: '000000', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  foto: { rotulo: 'Foto do odômetro', dica: '', exemplo: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  arla: { rotulo: 'ARLA (L)', dica: '', exemplo: '0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  diesel: { rotulo: 'Diesel (L)', dica: '', exemplo: '0,0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  km: { rotulo: 'Odômetro (km)', dica: '', exemplo: '000000', ativo: false, obrigatorio: false, tipos_veiculo: [] },
+  roleta: { concluir_depois: false, rotulo: 'Roleta', dica: '', exemplo: '000000', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  foto: { concluir_depois: false, rotulo: 'Foto do odômetro', dica: '', exemplo: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  arla: { concluir_depois: false, rotulo: 'ARLA (L)', dica: '', exemplo: '0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  diesel: { concluir_depois: false, rotulo: 'Diesel (L)', dica: '', exemplo: '0,0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  km: { concluir_depois: false, rotulo: 'Odômetro (km)', dica: '', exemplo: '000000', ativo: false, obrigatorio: false, tipos_veiculo: [] },
 };
 export const ORDEM_CAMPOS_PADRAO = CAMPOS_SISTEMA.map((c) => SIS + c);
 
@@ -101,6 +106,49 @@ export function pedeCampo(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos):
 /** Campo pedido e obrigatório para o veículo. */
 export function exigeCampo(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos): boolean {
   return pedeCampo(cfg, id, v) && cfg.campos_sistema[id].obrigatorio;
+}
+
+/** Obrigatório que pode ficar em branco no lançamento e ser concluído depois. */
+export function concluiDepois(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos): boolean {
+  return exigeCampo(cfg, id, v) && !!cfg.campos_sistema[id].concluir_depois;
+}
+
+/** Complemento do nome do campo no formulário de lançamento. */
+export function sufixoCampo(c: Pick<CampoSistema, 'obrigatorio' | 'concluir_depois'>): string {
+  if (!c.obrigatorio) return ' (opcional)';
+  return c.concluir_depois ? ' (pode concluir depois)' : '';
+}
+
+/** Campos como valem na hora de lançar: os "pode concluir depois" aceitam ficar em branco. */
+export function camposParaLancar(cs: CamposSistema): CamposSistema {
+  const out = { ...cs };
+  for (const id of CAMPOS_SISTEMA) if (cs[id].obrigatorio && cs[id].concluir_depois) out[id] = { ...cs[id], obrigatorio: false };
+  return out;
+}
+
+export interface DadosGravados {
+  diesel_l: number | null;
+  arla_l: number | null;
+  odometro_km: number | null;
+  roleta: number | null;
+  roleta_nao_lida_motivo: string | null;
+  /** Lançado sem foto (não conta foto removida pela retenção). */
+  sem_foto: boolean;
+}
+
+/**
+ * Campos "pode concluir depois" que ficaram em branco: o veículo fica laranja até alguém concluir.
+ * Só esses contam: mudar outro campo para obrigatório não pinta de laranja os lançamentos já feitos.
+ */
+export function camposAConcluir(cfg: CfgCampos, v: VeiculoCampos, d: DadosGravados): CampoSistemaId[] {
+  const vazio: Record<CampoSistemaId, boolean> = {
+    roleta: d.roleta === null && !d.roleta_nao_lida_motivo,
+    foto: d.sem_foto,
+    arla: d.arla_l === null,
+    diesel: d.diesel_l === null,
+    km: d.odometro_km === null,
+  };
+  return CAMPOS_SISTEMA.filter((id) => vazio[id] && concluiDepois(cfg, id, v));
 }
 
 /** Veículo com usa_roleta / usa_arla já considerando a configuração dos campos (o que o app de fato pede). */

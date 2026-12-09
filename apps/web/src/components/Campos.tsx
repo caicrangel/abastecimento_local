@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { formatDataBR, formatInteiro, parseInteiro } from '@cbh/shared';
+import { formatDataBR, formatInteiro, parseInteiro, sufixoCampo } from '@cbh/shared';
 import { useApp } from '../lib/contexto';
 
 export function Campo({ rotulo, erro, dica, children, htmlFor }: { rotulo: ReactNode; erro?: string; dica?: ReactNode; children: ReactNode; htmlFor?: string }) {
@@ -58,6 +58,7 @@ export function CampoRoleta({
   erro,
   permitirNaoLida = true,
   autoFocus,
+  noLancamento,
 }: {
   id: string;
   l: EstadoLeitura;
@@ -67,15 +68,18 @@ export function CampoRoleta({
   erro?: string;
   permitirNaoLida?: boolean;
   autoFocus?: boolean;
+  /** no formulário de lançamento a roleta pode ser opcional ou "pode concluir depois"; nos outros é sempre pedida */
+  noLancamento?: boolean;
 }) {
   const { config } = useApp();
+  const cr = config.campos_sistema.roleta;
   const a = analisarLeitura(l.valor, anterior, config.roleta_salto_max);
   return (
     <div className="flex flex-col gap-2">
       {!l.naoLida && (
         <Campo
           htmlFor={id}
-          rotulo={config.campos_sistema.roleta.obrigatorio ? config.campos_sistema.roleta.rotulo : `${config.campos_sistema.roleta.rotulo} (opcional)`}
+          rotulo={noLancamento ? cr.rotulo + sufixoCampo(cr) : cr.obrigatorio ? cr.rotulo : `${cr.rotulo} (opcional)`}
           erro={erro}
           dica={anterior !== null && anterior !== undefined ? <>{config.campos_sistema.roleta.dica ? `${config.campos_sistema.roleta.dica} · ` : ''}Última leitura: <b className="num text-base">{formatInteiro(anterior)}</b>{anteriorData ? ` em ${formatDataBR(anteriorData)}` : ''}</> : 'Sem leitura anterior'}
         >

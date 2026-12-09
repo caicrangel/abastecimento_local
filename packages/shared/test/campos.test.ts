@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, comCamposEfetivos, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
+  CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
 } from '../src';
 
 const onibus = { tipo: 'ONIBUS', usa_roleta: true, usa_arla: true };
@@ -77,5 +77,23 @@ describe('exemplo (placeholder) dos campos', () => {
     expect(c.campos_sistema.roleta.exemplo).toBe('000000');
     const vazio = mesclarConfig(CONFIG_PADRAO, { campos_sistema: { ...CONFIG_PADRAO.campos_sistema, arla: { ...CONFIG_PADRAO.campos_sistema.arla, exemplo: '' } } });
     expect(vazio.campos_sistema.arla.exemplo).toBe('');
+  });
+
+  it('"pode concluir depois": vazio vale na hora, mas conta como falta concluir e segura o fechamento', () => {
+    const cfg = mesclarConfig(CONFIG_PADRAO, {
+      campos_sistema: { ...CAMPOS_SISTEMA_PADRAO, diesel: { ...CAMPOS_SISTEMA_PADRAO.diesel, concluir_depois: true }, arla: { ...CAMPOS_SISTEMA_PADRAO.arla, concluir_depois: true } },
+    });
+    const csL = camposParaLancar(cfg.campos_sistema);
+    expect(csL.diesel.obrigatorio).toBe(false);
+    expect(csL.roleta.obrigatorio).toBe(true);
+    expect(sufixoCampo(cfg.campos_sistema.diesel)).toBe(' (pode concluir depois)');
+    expect(sufixoCampo(cfg.campos_sistema.roleta)).toBe('');
+    const d = { diesel_l: null, arla_l: null, odometro_km: null, roleta: 10, roleta_nao_lida_motivo: null, sem_foto: false };
+    expect(camposAConcluir(cfg, onibus, d)).toEqual(['arla', 'diesel']);
+    expect(camposAConcluir(cfg, maquina, d)).toEqual(['diesel']);
+    expect(camposAConcluir(cfg, onibus, { ...d, diesel_l: 50, arla_l: 0 })).toEqual([]);
+    const item = { veiculo_id: 'x', numero_ordem: '1', situacao: 'ABASTECIDO' as const, na_lista: true, usa_roleta: true, roleta: 10, roleta_nao_lida_motivo: null };
+    expect(verificarFechamento([{ ...item, a_concluir: ['diesel'] }])).toMatchObject({ ok: false, aConcluir: [{ numero_ordem: '1' }] });
+    expect(verificarFechamento([{ ...item, a_concluir: [] }]).ok).toBe(true);
   });
 });

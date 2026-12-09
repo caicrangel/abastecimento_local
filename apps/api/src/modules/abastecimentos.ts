@@ -3,13 +3,13 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { z } from 'zod';
-import { abastecimentoEditarSchema, abastecimentoSchema, justificativaSchema } from '@cbh/shared';
+import { abastecimentoConcluirSchema, abastecimentoEditarSchema, abastecimentoSchema, justificativaSchema } from '@cbh/shared';
 import { prisma } from '../db';
 import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
 import { caminhoAbsoluto, caminhoThumb, FOTO_MAX_BYTES, validarTipo } from '../lib/fotos';
 import { usuarioDe } from '../plugins/auth';
-import { corrigir, excluir, lancar, serializarAbastecimento, trocarFoto } from '../services/abastecimentos';
+import { concluir, corrigir, excluir, lancar, serializarAbastecimento, trocarFoto } from '../services/abastecimentos';
 import { movimentoAberto } from '../services/movimentos';
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -93,6 +93,29 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     const d = abastecimentoEditarSchema.parse(req.body);
     const id = await corrigir(req.params.id, u, d);
     return serializarAbastecimento(id);
+  });
+
+  // concluir lançamento (veículo laranja): multipart com os campos que faltaram (+ foto, se faltou)
+  app.post<{ Params: { id: string } }>('/api/abastecimentos/:id/concluir', async (req) => {
+    const u = usuarioDe(req);
+    if (!req.isMultipart()) throw erro(400, 'VALIDACAO', 'Envie como multipart/form-data.');
+    const campos: Record<string, string> = {};
+    let foto: { buffer: Buffer } | null = null;
+    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 1 } })) {
+      if (parte.type === 'file') {
+        const buf = await parte.toBuffer();
+        if (parte.file.truncated) throw erro(413, 'FOTO_INVALIDA', 'Foto grande demais (máx. 8 MB).');
+        if (buf.length) {
+          validarTipo(parte.mimetype, buf);
+          foto = { buffer: buf };
+        }
+      } else {
+        campos[parte.fieldname] = String(parte.value ?? '');
+      }
+    }
+    const d = abastecimentoConcluirSchema.parse(campos);
+    const r = await concluir(req.params.id, u, d, foto);
+    return { ...(await serializarAbastecimento(r.id)), avisos: r.avisos };
   });
 
   // troca da foto do odômetro (multipart: foto + justificativa opcional)

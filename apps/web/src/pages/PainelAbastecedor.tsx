@@ -185,9 +185,14 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
       <section className="flex flex-col gap-2">
         <Progresso r={r} />
         {aberto ? (
-          r.pendentes > 0 ? (
+          r.pendentes === 0 && r.a_concluir ? (
+            <div className="card card-pad border-2 border-conc flex flex-wrap items-center gap-3" data-testid="falta-concluir">
+              <IcAlerta className="text-conc shrink-0" tamanho={28} />
+              <p className="font-bold text-lg flex-1">Falta concluir {r.a_concluir} lançamento{r.a_concluir > 1 ? 's' : ''}: toque nos números laranja e complete o que ficou em branco.</p>
+            </div>
+          ) : r.pendentes > 0 ? (
             <p className="text-muted">
-              <b className="text-fg">Faltam {r.pendentes}</b> · você já lançou {r.meus}. {!selecionando && 'Toque num número cinza para lançar ou marcar que não abasteceu.'}
+              <b className="text-fg">Faltam {r.pendentes}</b> · você já lançou {r.meus}.{r.a_concluir ? <> <b className="text-conc">{r.a_concluir} para concluir (laranja).</b></> : null} {!selecionando && 'Toque num número cinza para lançar ou marcar que não abasteceu.'}
             </p>
           ) : (
             <div className="card card-pad border-2 border-ok flex flex-wrap items-center gap-3" data-testid="frota-conferida">

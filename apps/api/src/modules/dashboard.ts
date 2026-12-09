@@ -182,6 +182,7 @@ export async function dashboardRotas(app: FastifyInstance) {
         ritmo_hora: ritmo,
         previsao_termino: previsao,
         fora_da_lista: quadro.resumo.fora_da_lista,
+        a_concluir: quadro.resumo.a_concluir,
       },
       indicadores: atual,
       comparacao,

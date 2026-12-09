@@ -44,10 +44,14 @@ export interface ItemQuadro {
   passageiros?: number | null;
   ultima_roleta?: number | null;
   ultima_roleta_data?: string | null;
+  /** Campos obrigatórios deixados para concluir depois (veículo laranja). */
+  a_concluir?: string[];
 }
 
 export interface ResumoQuadro {
   total: number;
+  /** Lançamentos com campos para concluir (laranja). */
+  a_concluir?: number;
   abastecidos: number;
   nao_abastecidos: number;
   pendentes: number;
@@ -139,6 +143,7 @@ export interface Abastecimento {
   passageiros: number | null;
   movimentos_acumulados: number | null;
   roleta_nao_lida_motivo: string | null;
+  a_concluir?: string[];
   historico?: { acao: string; em: string; antes: Record<string, unknown> | null; depois: Record<string, unknown> | null; justificativa: string | null; usuario: string | null }[];
 }
 

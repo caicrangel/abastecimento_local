@@ -85,6 +85,13 @@ export const abastecimentoEditarSchema = leituraSchema.extend({
   justificativa: z.string().trim().max(500).nullish(),
 });
 
+/** Concluir lançamento: só os campos que ficaram em branco (multipart; a foto vem como arquivo). */
+export const abastecimentoConcluirSchema = leituraSchema.extend({
+  arla_l: decimalBR.optional(),
+  diesel_l: decimalBR.optional(),
+  odometro_km: inteiroBR.optional(),
+});
+
 export const marcarNaoAbastecidoSchema = leituraSchema.extend({
   situacao: z.literal('NAO_ABASTECIDO'),
   motivo_id: z.string().uuid().nullish(),

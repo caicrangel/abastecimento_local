@@ -7,8 +7,9 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { ItemQuadro } from '../lib/tipos';
 import { CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from './Campos';
+import { ConcluirLancamento } from './ConcluirLancamento';
 import { DetalheAbastecimento } from './DetalheAbastecimento';
-import { IcAlerta, IcBomba, IcDesfazer, IcOlho } from './Icones';
+import { IcAlerta, IcBomba, IcCheck, IcDesfazer, IcOlho } from './Icones';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
 
@@ -23,13 +24,15 @@ interface Props {
 }
 
 export function AcoesVeiculo({ item, movimentoId, movimentoAberto, aoFechar, origem = 'painel', iniciarEmNao }: Props) {
-  const [passo, setPasso] = useState<'resumo' | 'nao' | 'detalhe'>(iniciarEmNao ? 'nao' : 'resumo');
+  const [passo, setPasso] = useState<'resumo' | 'nao' | 'detalhe' | 'concluir'>(iniciarEmNao ? 'nao' : 'resumo');
   if (!item) return null;
   if (passo === 'detalhe' && item.abastecimento_id) return <DetalheAbastecimento id={item.abastecimento_id} aoFechar={aoFechar} />;
   return (
     <Sheet aberto aoFechar={aoFechar} id="resumo-veiculo" titulo={<VeiculoTitulo item={item} />}>
       {passo === 'resumo' ? (
-        <Resumo item={item} movimentoId={movimentoId} aberto={movimentoAberto} origem={origem} aoNao={() => setPasso('nao')} aoDetalhe={() => setPasso('detalhe')} aoFechar={aoFechar} />
+        <Resumo item={item} movimentoId={movimentoId} aberto={movimentoAberto} origem={origem} aoNao={() => setPasso('nao')} aoDetalhe={() => setPasso('detalhe')} aoConcluir={() => setPasso('concluir')} aoFechar={aoFechar} />
+      ) : passo === 'concluir' ? (
+        <ConcluirLancamento item={item} aoVoltar={() => setPasso('resumo')} aoConcluir={aoFechar} />
       ) : (
         <NaoAbasteceu item={item} movimentoId={movimentoId} aoVoltar={() => setPasso('resumo')} aoConcluir={aoFechar} />
       )}
@@ -41,7 +44,7 @@ function VeiculoTitulo({ item }: { item: ItemQuadro }) {
   return (
     <span className="flex items-center gap-2 flex-wrap">
       <span className="num text-3xl">{item.numero_ordem}</span>
-      {item.situacao === 'ABASTECIDO' && <span className="pill pill-ok">Abastecido</span>}
+      {item.situacao === 'ABASTECIDO' && (item.a_concluir?.length ? <span className="pill pill-conc" data-testid="pill-concluir">Falta concluir</span> : <span className="pill pill-ok">Abastecido</span>)}
       {item.situacao === 'NAO_ABASTECIDO' && <span className="pill pill-bad">NÃO ABASTECIDO</span>}
       {item.situacao === 'PENDENTE' && <span className="pill pill-muted">Falta</span>}
       {item.diario_obrigatorio && <span className="pill pill-warn">Diário obrigatório</span>}
@@ -49,7 +52,7 @@ function VeiculoTitulo({ item }: { item: ItemQuadro }) {
   );
 }
 
-function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar }: { item: ItemQuadro; movimentoId: string; aberto: boolean; origem: string; aoNao: () => void; aoDetalhe: () => void; aoFechar: () => void }) {
+function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoConcluir, aoFechar }: { item: ItemQuadro; movimentoId: string; aberto: boolean; origem: string; aoNao: () => void; aoDetalhe: () => void; aoConcluir: () => void; aoFechar: () => void }) {
   const nav = useNavigate();
   const { usuario, admin, conferente, config } = useApp();
   const toast = useToast();
@@ -66,6 +69,10 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar 
   const lancar = () => nav(`/lancar?veiculo=${item.veiculo_id}&de=${origem}`);
   const minutos = item.ciencia_em ? (Date.now() - new Date(item.ciencia_em).getTime()) / 60_000 : 999;
   const noPlantao = useEstado().data?.corrige_no_plantao === true;
+  const faltam = item.situacao === 'ABASTECIDO' ? item.a_concluir ?? [] : [];
+  const cs = config.campos_sistema;
+  const nomeCampo = (c: string) => cs[c as keyof typeof cs]?.rotulo ?? c;
+  const podeConcluir = aberto && faltam.length > 0 && !conferente && !!item.abastecimento_id;
   const podeDesfazer = aberto && (admin || (item.ciencia_por === usuario?.id && (minutos <= config.janela_correcao_min || noPlantao)));
 
   return (
@@ -98,13 +105,20 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoFechar 
           <dl className="grid grid-cols-2 gap-3">
             <Info rotulo="Lançado por">{item.abastecedor}</Info>
             <Info rotulo="Hora">{formatHoraBR(item.hora)}</Info>
-            <Info rotulo="Diesel">{formatLitros(item.diesel_l)} L</Info>
-            {item.usa_arla && <Info rotulo="ARLA">{formatLitros(item.arla_l)} L</Info>}
+            <Info rotulo={cs.diesel.rotulo}>{item.diesel_l !== null && item.diesel_l !== undefined ? `${formatLitros(item.diesel_l)} L` : '—'}</Info>
+            {item.usa_arla && <Info rotulo={cs.arla.rotulo}>{item.arla_l !== null && item.arla_l !== undefined ? `${formatLitros(item.arla_l)} L` : '—'}</Info>}
             {item.usa_roleta && <Info rotulo="Roleta">{item.roleta !== null && item.roleta !== undefined ? formatInteiro(item.roleta) : item.roleta_nao_lida_motivo ? 'Não lida' : '—'}</Info>}
             {item.passageiros !== null && item.passageiros !== undefined && <Info rotulo="Passageiros (Δ)">{formatInteiro(item.passageiros)}</Info>}
           </dl>
           {!!item.flags?.length && <Flags flags={item.flags} />}
-          {(admin || conferente || item.abastecedor_id === usuario?.id) && item.abastecimento_id && (
+          {faltam.length > 0 && (
+            <p className="rounded-[var(--r-sm)] border-2 border-conc p-3 text-sm font-semibold flex gap-2" data-testid="aviso-concluir">
+              <IcAlerta className="shrink-0 text-conc" /> Falta concluir: {faltam.map(nomeCampo).join(', ')}.
+            </p>
+          )}
+          {podeConcluir ? (
+            <button className="btn btn-primary btn-lg btn-block" onClick={aoConcluir} data-testid="btn-concluir-lancamento"><IcCheck /> Concluir lançamento</button>
+          ) : (admin || conferente || item.abastecedor_id === usuario?.id) && item.abastecimento_id && (
             <button className="btn btn-soft btn-block" onClick={aoDetalhe} data-testid="btn-ver-lancamento"><IcOlho /> Ver lançamento{item.abastecedor_id === usuario?.id ? ' / corrigir' : ''}</button>
           )}
         </>

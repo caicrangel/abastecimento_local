@@ -1,12 +1,12 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, camposDoVeiculo, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, camposDoVeiculo, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
 import { AppError, erro, isUniqueViolation } from '../lib/erros';
 import { apagarFoto, salvarFoto } from '../lib/fotos';
 import { isoData, num } from '../lib/util';
-import { exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
+import { aConcluirDe, exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
 
 export interface EntradaLancamento extends DadosLeitura {
   client_uuid: string;
@@ -65,6 +65,7 @@ export async function serializarAbastecimento(id: string) {
     passageiros: mv?.passageiros ?? null,
     movimentos_acumulados: mv?.movimentos_acumulados ?? null,
     roleta_nao_lida_motivo: mv?.roleta_nao_lida_motivo ?? null,
+    a_concluir: mv && a.movimento.status === 'ABERTO' ? aConcluirDe(cfg, a.veiculo, a, mv) : [],
   };
 }
 
@@ -85,7 +86,9 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   const existente = await prisma.abastecimentos.findUnique({ where: { client_uuid: e.client_uuid } });
   if (existente) return { criado: false, dados: await serializarAbastecimento(existente.id) };
 
-  const cfg = await obterConfig();
+  // campos "pode concluir depois" aceitam ficar em branco agora (o veículo fica laranja até completar)
+  const cfgBase = await obterConfig();
+  const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
   const m = await exigirMovimentoAberto(prisma);
   const cadastro = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
   if (!cadastro || !cadastro.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
@@ -217,7 +220,9 @@ export async function corrigir(
   usuario: { id: string; perfil: string },
   e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null; extras?: Record<string, unknown> | null; justificativa?: string | null },
 ) {
-  const cfg = await obterConfig();
+  const cfgBase = await obterConfig();
+  // na correção, os campos "pode concluir depois" continuam podendo ficar em branco (vira laranja)
+  const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
   return prisma.$transaction(async (tx) => {
     const bruto = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
     if (!bruto) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
@@ -274,6 +279,79 @@ export async function corrigir(
     await auditar(tx, { entidade: 'abastecimento', entidade_id: id, acao: 'CORRIGIR', antes, depois, justificativa: e.justificativa ?? null, usuario_id: usuario.id });
     return id;
   });
+}
+
+/**
+ * Concluir lançamento (veículo laranja): preenche só os campos obrigatórios que ficaram em branco.
+ * Qualquer abastecedor do plantão (ou admin) pode concluir, sem janela de correção, enquanto o movimento estiver aberto.
+ */
+export async function concluir(
+  id: string,
+  usuario: { id: string; perfil: string },
+  e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null },
+  foto: { buffer: Buffer } | null,
+) {
+  const cfg = await obterConfig();
+  const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+  if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+  if (usuario.perfil === 'CONFERENTE') throw erro(403, 'SEM_PERMISSAO', 'Conferente não lança.');
+  if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
+  const mv = await prisma.movimento_veiculos.findUniqueOrThrow({
+    where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
+  });
+  const faltam = new Set(aConcluirDe(cfg, a.veiculo, a, mv));
+  if (!faltam.size) throw erro(409, 'CONFLITO', `O lançamento do ${a.veiculo.numero_ordem} já está completo.`);
+  const cs = cfg.campos_sistema;
+  const erros: Record<string, string> = {};
+  const vazio = (x: unknown) => x === null || x === undefined || (typeof x === 'number' && Number.isNaN(x));
+  if (faltam.has('diesel') && vazio(e.diesel_l)) erros.diesel = `Informe ${cs.diesel.rotulo}.`;
+  if (faltam.has('arla') && vazio(e.arla_l)) erros.arla = `Informe ${cs.arla.rotulo}. Zero é válido.`;
+  if (faltam.has('km') && vazio(e.odometro_km)) erros.km = `Informe ${cs.km.rotulo}.`;
+  if (faltam.has('foto') && !foto) erros.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
+  if (Object.keys(erros).length) throw erro(400, 'VALIDACAO', Object.values(erros)[0], { campos: erros });
+  const veiculo = comCamposEfetivos(cfg, a.veiculo);
+  const diesel = faltam.has('diesel') ? e.diesel_l! : num(a.diesel_l);
+  const arla = faltam.has('arla') ? e.arla_l! : num(a.arla_l);
+  const vol = validarVolumes({
+    diesel,
+    usaDiesel: faltam.has('diesel'),
+    arla,
+    usaArla: faltam.has('arla'),
+    tanqueDiesel: Number(a.veiculo.tanque_diesel_l),
+    tanqueArla: num(a.veiculo.tanque_arla_l),
+    dieselAltoPct: cfg.diesel_alto_pct,
+  });
+  if (Object.keys(vol.erros).length) throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
+  const leitura = faltam.has('roleta') ? await processarLeitura(prisma, veiculo, isoData(a.movimento.data_referencia)!, e, usuario.id, cfg) : null;
+  const salvo = faltam.has('foto') && foto ? await salvarFoto(foto.buffer, a.veiculo.numero_ordem) : null;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const data: Prisma.abastecimentosUncheckedUpdateInput = { flags: [...new Set([...a.flags, ...vol.flags])] };
+      if (faltam.has('diesel')) data.diesel_l = arred1(diesel!);
+      if (faltam.has('arla')) data.arla_l = arred1(arla!);
+      if (faltam.has('km')) data.odometro_km = e.odometro_km!;
+      if (salvo) Object.assign(data, { foto_path: salvo.rel, foto_bytes: salvo.bytes });
+      await tx.abastecimentos.update({ where: { id }, data });
+      if (leitura) await tx.movimento_veiculos.update({ where: { id: mv.id }, data: { ...leitura, atualizado_por: usuario.id } });
+      await auditar(tx, {
+        entidade: 'abastecimento',
+        entidade_id: id,
+        acao: 'CONCLUIR',
+        depois: {
+          ...(faltam.has('diesel') ? { diesel_l: diesel } : {}),
+          ...(faltam.has('arla') ? { arla_l: arla } : {}),
+          ...(faltam.has('km') ? { odometro_km: e.odometro_km } : {}),
+          ...(leitura ? { roleta: e.roleta ?? null, roleta_nao_lida_motivo: e.roleta_nao_lida_motivo ?? null } : {}),
+          ...(salvo ? { foto_path: salvo.rel } : {}),
+        },
+        usuario_id: usuario.id,
+      });
+    });
+  } catch (err) {
+    if (salvo) await apagarFoto(salvo.rel);
+    throw err;
+  }
+  return { id, avisos: vol.avisos };
 }
 
 type ComMovimento = { usuario_id: string; registrado_em: Date; movimento: { status: string; data_referencia: Date } };

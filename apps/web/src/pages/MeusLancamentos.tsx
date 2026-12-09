@@ -85,11 +85,11 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
                   <div className="w-14 h-14 rounded-[var(--r-sm)] bg-surface-2 shrink-0" />
                 )}
                 <div className="flex-1 min-w-0">
-                  <p className="flex items-baseline gap-2"><span className="num text-2xl">{a.numero_ordem}</span> <span className="text-sm text-muted">{formatHoraBR(a.registrado_em)}</span></p>
+                  <p className="flex items-baseline gap-2"><span className="num text-2xl">{a.numero_ordem}</span> <span className="text-sm text-muted">{formatHoraBR(a.registrado_em)}</span>{!!a.a_concluir?.length && <span className="pill pill-conc">falta concluir</span>}</p>
                   <p className="text-sm text-muted truncate">
                     {[
-                      (a.usa_diesel ?? true) && <span key="d">{cs.diesel.rotulo} <b className="text-fg">{formatLitros(a.diesel_l)}</b></span>,
-                      a.usa_arla && <span key="a">{cs.arla.rotulo} <b className="text-fg">{formatLitros(a.arla_l)}</b></span>,
+                      (a.usa_diesel ?? true) && <span key="d">{cs.diesel.rotulo} <b className="text-fg">{a.diesel_l !== null ? formatLitros(a.diesel_l) : '—'}</b></span>,
+                      a.usa_arla && <span key="a">{cs.arla.rotulo} <b className="text-fg">{a.arla_l !== null ? formatLitros(a.arla_l) : '—'}</b></span>,
                       a.usa_roleta && <span key="r">{cs.roleta.rotulo} <b className="text-fg">{a.roleta !== null ? formatInteiro(a.roleta) : a.roleta_nao_lida_motivo ? 'não lida' : '—'}</b></span>,
                     ].filter(Boolean).flatMap((el, i) => (i ? [' · ', el] : [el]))}
                   </p>

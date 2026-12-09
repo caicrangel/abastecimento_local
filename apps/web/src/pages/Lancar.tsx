@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { camposDoVeiculo, exigeCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { camposDoVeiculo, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -138,15 +138,17 @@ export function Lancar() {
   };
 
   const cs = config.campos_sistema;
+  // o que vale na hora de salvar: "pode concluir depois" aceita ficar em branco (o veículo fica laranja)
+  const csL = camposParaLancar(cs);
   const usaDiesel = !!veiculo && pedeCampo(config, 'diesel', veiculo);
   const volumes = veiculo
     ? validarVolumes({
         diesel: parseDecimalBR(diesel),
         usaDiesel,
-        dieselOpcional: !cs.diesel.obrigatorio,
+        dieselOpcional: !csL.diesel.obrigatorio,
         arla: veiculo.usa_arla ? parseDecimalBR(arla) : null,
         usaArla: veiculo.usa_arla,
-        arlaOpcional: !config.campos_sistema.arla.obrigatorio,
+        arlaOpcional: !csL.arla.obrigatorio,
         tanqueDiesel: veiculo.tanque_diesel_l,
         tanqueArla: veiculo.tanque_arla_l,
         dieselAltoPct: config.diesel_alto_pct,
@@ -157,13 +159,13 @@ export function Lancar() {
     if (!veiculo) return { veiculo: 'Escolha o veículo.' };
     const e: Record<string, string> = { ...(volumes?.erros ?? {}) };
     const roletaEmBranco = !leitura.naoLida && !leitura.valor.trim();
-    if (veiculo.usa_roleta && !(roletaEmBranco && !cs.roleta.obrigatorio) && !leituraValida(leitura, veiculo.ultima_roleta, config.roleta_salto_max)) {
+    if (veiculo.usa_roleta && !(roletaEmBranco && !csL.roleta.obrigatorio) && !leituraValida(leitura, veiculo.ultima_roleta, config.roleta_salto_max)) {
       e.roleta = leitura.naoLida ? 'Escolha o motivo de não ter lido.' : 'Anote a roleta (ou confirme a leitura).';
     }
-    if (exigeCampo(config, 'foto', veiculo) && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
+    if (exigeCampo({ campos_sistema: csL }, 'foto', veiculo) && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
     if (pedeCampo(config, 'km', veiculo)) {
       if (km && parseInteiro(km) === null) e.km = 'Km inválido.';
-      else if (!km && cs.km.obrigatorio) e.km = `Informe ${cs.km.rotulo}.`;
+      else if (!km && csL.km.obrigatorio) e.km = `Informe ${cs.km.rotulo}.`;
     }
     for (const [k, v] of Object.entries(checarExtrasForm(config.campos_extras, veiculo.tipo, extras).erros)) e[`extra_${k}`] = v;
     return e;
@@ -205,7 +207,9 @@ export function Lancar() {
       const r = await enviarLancamento(clientUuid.current, campos, foto);
       enviadoAgora.current = id;
       const avisos = (r.avisos as string[] | undefined) ?? [];
-      toast(`${numero} concluído${avisos.length ? ` · ${avisos.join(' ')}` : ''}`, 'sucesso');
+      const faltam = ((r.a_concluir as string[] | undefined) ?? []).map((c) => cs[c as keyof typeof cs]?.rotulo ?? c);
+      if (faltam.length) toast(`${numero} salvo (laranja) · falta concluir: ${faltam.join(', ')}`, 'info');
+      else toast(`${numero} concluído${avisos.length ? ` · ${avisos.join(' ')}` : ''}`, 'sucesso');
       limpar();
       await qc.invalidateQueries();
       if (origem === 'painel' || origem === 'dashboard') nav(`/?ok=${id}`);
@@ -293,13 +297,13 @@ export function Lancar() {
                 case 'roleta':
                   return veiculo.usa_roleta ? (
                     <section key={idCampo}>
-                      <CampoRoleta id="roleta" l={leitura} set={(l) => { setLeitura(l); setErros((e) => ({ ...e, roleta: '' })); }} anterior={veiculo.ultima_roleta} anteriorData={veiculo.ultima_roleta_data} erro={erros.roleta} autoFocus={!leitura.valor} />
+                      <CampoRoleta id="roleta" noLancamento l={leitura} set={(l) => { setLeitura(l); setErros((e) => ({ ...e, roleta: '' })); }} anterior={veiculo.ultima_roleta} anteriorData={veiculo.ultima_roleta_data} erro={erros.roleta} autoFocus={!leitura.valor} />
                     </section>
                   ) : null;
                 case 'foto':
                   return pedeCampo(config, 'foto', veiculo) ? (
                     <section key={idCampo}>
-                      <span className="campo-label">{cs.foto.rotulo}{!cs.foto.obrigatorio && <span className="text-muted font-normal"> (opcional)</span>}</span>
+                      <span className="campo-label">{cs.foto.rotulo}{sufixoCampo(cs.foto) && <span className="text-muted font-normal">{sufixoCampo(cs.foto)}</span>}</span>
                       <input ref={inputFoto} type="file" accept="image/*" capture="environment" className="sr-only" id="foto" onChange={(e) => aoFoto(e.target.files?.[0])} data-testid="input-foto" />
                       {fotoUrl ? (
                         <div className="flex gap-3 items-center">
@@ -318,7 +322,7 @@ export function Lancar() {
                 case 'arla':
                   return veiculo.usa_arla ? (
                     <section key={idCampo}>
-                      <Campo rotulo={cs.arla.obrigatorio ? cs.arla.rotulo : `${cs.arla.rotulo} (opcional)`} htmlFor="arla" erro={erros.arla} dica={[cs.arla.dica, veiculo.tanque_arla_l ? `Tanque de ARLA: ${formatLitros(veiculo.tanque_arla_l)} L` : ''].filter(Boolean).join(' · ') || undefined}>
+                      <Campo rotulo={cs.arla.rotulo + sufixoCampo(cs.arla)} htmlFor="arla" erro={erros.arla} dica={[cs.arla.dica, veiculo.tanque_arla_l ? `Tanque de ARLA: ${formatLitros(veiculo.tanque_arla_l)} L` : ''].filter(Boolean).join(' · ') || undefined}>
                         <div className="flex flex-col gap-2">
                           <input id="arla" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.arla.exemplo || undefined} value={arla} onChange={(e) => setArla(e.target.value)} aria-invalid={!!erros.arla} data-testid="campo-arla" />
                           <div className="flex gap-2">
@@ -333,7 +337,7 @@ export function Lancar() {
                 case 'diesel':
                   return usaDiesel ? (
                     <section key={idCampo}>
-                      <Campo rotulo={cs.diesel.obrigatorio ? cs.diesel.rotulo : `${cs.diesel.rotulo} (opcional)`} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
+                      <Campo rotulo={cs.diesel.rotulo + sufixoCampo(cs.diesel)} htmlFor="diesel" erro={erros.diesel} dica={[cs.diesel.dica, `Capacidade do tanque: ${formatLitros(veiculo.tanque_diesel_l)} L`].filter(Boolean).join(' · ')}>
                         <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
                       </Campo>
                       {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
@@ -342,7 +346,7 @@ export function Lancar() {
                 case 'km':
                   return pedeCampo(config, 'km', veiculo) ? (
                     <section key={idCampo}>
-                      <Campo rotulo={cs.km.obrigatorio ? cs.km.rotulo : `${cs.km.rotulo} (opcional)`} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
+                      <Campo rotulo={cs.km.rotulo + sufixoCampo(cs.km)} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
                         <input id="km" className="input input-grande" inputMode="numeric" autoComplete="off" placeholder={cs.km.exemplo || undefined} value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
                       </Campo>
                     </section>
