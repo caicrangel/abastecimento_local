@@ -12,13 +12,13 @@ export function extrasParaForm(v: ValoresExtras | undefined | null): EstadoExtra
 }
 
 /** Valida no aparelho (mesma regra do servidor) e devolve o que enviar. */
-export function checarExtrasForm(campos: CampoExtra[], tipoVeiculo: string, e: EstadoExtras) {
-  return validarExtras(campos, tipoVeiculo, e);
+export function checarExtrasForm(campos: CampoExtra[], tipoVeiculo: string, e: EstadoExtras, diaSemana?: number) {
+  return validarExtras(campos, tipoVeiculo, e, diaSemana);
 }
 
 /** Campos extras configurados pelo admin, para o tipo do veículo. */
-export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, prefixo = 'extra' }: { campos: CampoExtra[]; tipoVeiculo: string; valores: EstadoExtras; set: (v: EstadoExtras) => void; erros?: Record<string, string>; prefixo?: string }) {
-  const lista = camposDoVeiculo(campos, tipoVeiculo);
+export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, prefixo = 'extra', diaSemana }: { campos: CampoExtra[]; tipoVeiculo: string; valores: EstadoExtras; set: (v: EstadoExtras) => void; erros?: Record<string, string>; prefixo?: string; diaSemana?: number }) {
+  const lista = camposDoVeiculo(campos, tipoVeiculo, diaSemana);
   if (!lista.length) return null;
   const mudar = (id: string, v: string) => set({ ...valores, [id]: v });
   return (

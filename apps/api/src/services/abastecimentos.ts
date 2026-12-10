@@ -1,12 +1,12 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, camposDoVeiculo, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, camposDoVeiculo, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
 import { AppError, erro, isUniqueViolation } from '../lib/erros';
 import { apagarFoto, salvarFoto } from '../lib/fotos';
 import { isoData, num } from '../lib/util';
-import { aConcluirDe, exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
+import { aConcluirDe, doDia, exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
 
 export interface EntradaLancamento extends DadosLeitura {
   client_uuid: string;
@@ -30,7 +30,7 @@ export async function serializarAbastecimento(id: string) {
   const mv = await prisma.movimento_veiculos.findUnique({
     where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
   });
-  const cfg = await obterConfig();
+  const cfg = doDia(await obterConfig(), a.movimento);
   return {
     id: a.id,
     client_uuid: a.client_uuid,
@@ -87,9 +87,10 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   if (existente) return { criado: false, dados: await serializarAbastecimento(existente.id) };
 
   // campos "pode concluir depois" aceitam ficar em branco agora (o veículo fica laranja até completar)
-  const cfgBase = await obterConfig();
-  const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
   const m = await exigirMovimentoAberto(prisma);
+  // campos de outros dias da semana ficam desligados; vale o dia do movimento
+  const cfgBase = doDia(await obterConfig(), m);
+  const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
   const cadastro = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
   if (!cadastro || !cadastro.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
   // roleta e ARLA: o que a configuração dos campos pede para este veículo
@@ -120,7 +121,8 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   if (pedeKm && cfg.campos_sistema.km.obrigatorio && (e.odometro_km === null || e.odometro_km === undefined)) {
     throw erro(400, 'VALIDACAO', `Informe ${cfg.campos_sistema.km.rotulo}.`, { campos: { km: `Informe ${cfg.campos_sistema.km.rotulo}.` } });
   }
-  const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras);
+  // campos extras pedidos só em alguns dias da semana: vale o dia do movimento
+  const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras, diaDaSemana(isoData(m.data_referencia)!));
 
   const dataRef = isoData(m.data_referencia)!;
   // valida a leitura antes de gravar a foto
@@ -220,12 +222,13 @@ export async function corrigir(
   usuario: { id: string; perfil: string },
   e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null; extras?: Record<string, unknown> | null; justificativa?: string | null },
 ) {
-  const cfgBase = await obterConfig();
-  // na correção, os campos "pode concluir depois" continuam podendo ficar em branco (vira laranja)
-  const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
+  const cfgGeral = await obterConfig();
   return prisma.$transaction(async (tx) => {
     const bruto = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
     if (!bruto) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    // vale o dia do movimento; os campos "pode concluir depois" continuam podendo ficar em branco (vira laranja)
+    const cfgBase = doDia(cfgGeral, bruto.movimento);
+    const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
     // vale o que o app pede hoje; o que já estava gravado (ex.: ARLA de antes de desligar o campo) é mantido
     const a = { ...bruto, veiculo: { ...comCamposEfetivos(cfg, bruto.veiculo) } };
     a.veiculo.usa_arla ||= bruto.arla_l !== null;
@@ -261,7 +264,8 @@ export async function corrigir(
     const flags = [...new Set([...vol.flags, FLAGS.EDITADO])];
     // extras: só mexe se vieram; campos que não valem mais (desativados) são preservados
     const extrasAntes = (a.extras ?? {}) as ValoresExtras;
-    const extras = e.extras !== undefined && e.extras !== null ? { ...limparDoVeiculo(cfg.campos_extras, a.veiculo.tipo, extrasAntes), ...checarExtras(cfg.campos_extras, a.veiculo.tipo, e.extras) } : extrasAntes;
+    const diaMov = diaDaSemana(isoData(a.movimento.data_referencia)!);
+    const extras = e.extras !== undefined && e.extras !== null ? { ...limparDoVeiculo(cfg.campos_extras, a.veiculo.tipo, extrasAntes, diaMov), ...checarExtras(cfg.campos_extras, a.veiculo.tipo, e.extras, diaMov) } : extrasAntes;
     const antes = { diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), odometro_km: a.odometro_km, roleta: num(mv.roleta), roleta_nao_lida_motivo: mv.roleta_nao_lida_motivo, ...(e.extras ? { extras: extrasAntes } : {}) };
     await tx.abastecimentos.update({
       where: { id },
@@ -291,9 +295,9 @@ export async function concluir(
   e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null },
   foto: { buffer: Buffer } | null,
 ) {
-  const cfg = await obterConfig();
   const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
   if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+  const cfg = doDia(await obterConfig(), a.movimento);
   if (usuario.perfil === 'CONFERENTE') throw erro(403, 'SEM_PERMISSAO', 'Conferente não lança.');
   if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
   const mv = await prisma.movimento_veiculos.findUniqueOrThrow({
@@ -372,7 +376,7 @@ async function exigirPodeCorrigir(a: ComMovimento, usuario: { id: string; perfil
 }
 
 /** Aceita o JSON (texto do multipart ou objeto) e valida contra os campos configurados. */
-function checarExtras(campos: CampoExtra[], tipoVeiculo: string, bruto: unknown): ValoresExtras {
+function checarExtras(campos: CampoExtra[], tipoVeiculo: string, bruto: unknown, diaSemana: number): ValoresExtras {
   let entrada: Record<string, unknown> = {};
   if (typeof bruto === 'string' && bruto.trim()) {
     try {
@@ -381,7 +385,7 @@ function checarExtras(campos: CampoExtra[], tipoVeiculo: string, bruto: unknown)
       throw erro(400, 'VALIDACAO', 'Campos extras inválidos.');
     }
   } else if (bruto && typeof bruto === 'object') entrada = bruto as Record<string, unknown>;
-  const r = validarExtras(campos, tipoVeiculo, entrada);
+  const r = validarExtras(campos, tipoVeiculo, entrada, diaSemana);
   if (Object.keys(r.erros).length) {
     throw erro(400, 'VALIDACAO', Object.values(r.erros)[0], { campos: Object.fromEntries(Object.entries(r.erros).map(([k, v]) => [`extra_${k}`, v])) });
   }
@@ -389,8 +393,8 @@ function checarExtras(campos: CampoExtra[], tipoVeiculo: string, bruto: unknown)
 }
 
 /** Remove os valores dos campos que valem para o veículo (a correção manda todos de novo; vazio = apagar). */
-function limparDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, atuais: ValoresExtras): ValoresExtras {
-  const ids = new Set(camposDoVeiculo(campos, tipoVeiculo).map((c) => c.id));
+function limparDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, atuais: ValoresExtras, diaSemana: number): ValoresExtras {
+  const ids = new Set(camposDoVeiculo(campos, tipoVeiculo, diaSemana).map((c) => c.id));
   return Object.fromEntries(Object.entries(atuais).filter(([k]) => !ids.has(k)));
 }
 

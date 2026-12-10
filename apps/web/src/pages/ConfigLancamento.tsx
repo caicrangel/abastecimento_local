@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import {
-  CAMPO_SISTEMA_INFO, idCampoExtra, ordemEfetiva, SIS, TIPO_CAMPO_EXTRA_LABEL, TIPO_LABEL, TIPOS_CAMPO_EXTRA, TIPOS_VEICULO,
+  CAMPO_SISTEMA_INFO, DIAS_SEMANA_CURTO, DIAS_SEMANA_NOME, idCampoExtra, textoDias, ordemEfetiva, SIS, TIPO_CAMPO_EXTRA_LABEL, TIPO_LABEL, TIPOS_CAMPO_EXTRA, TIPOS_VEICULO,
   type CampoExtra, type CampoSistema, type CampoSistemaId, type Config, type TipoCampoExtra, type TipoVeiculo,
 } from '@cbh/shared';
 import { Sheet } from '../components/Sheet';
 import { IcDescer, IcLapis, IcLixo, IcMais, IcSubir } from '../components/Icones';
 import { Grupo, Liga, Linha, ListaEditavel, Numero, Opcoes, type Setter } from './Configuracoes';
 
-const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null });
+const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '' });
 
 type Linha =
   | { chave: string; sistema: true; id: CampoSistemaId; c: CampoSistema }
@@ -103,7 +103,7 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                       </span>
                     </td>
                     <td data-rotulo="Tipo de dado">{tipoDado}</td>
-                    <td data-rotulo="Pedir para">{textoTipos(l.c.tipos_veiculo)}<span className="sub">{sufixoCadastro.replace(' · ', '')}</span></td>
+                    <td data-rotulo="Pedir para">{textoTipos(l.c.tipos_veiculo)}<span className="sub">{[sufixoCadastro.replace(' · ', ''), l.c.dias_semana?.length ? `só ${textoDias(l.c.dias_semana)}` : '', l.c.alerta ? 'com alerta' : ''].filter(Boolean).join(' · ')}</span></td>
                     <td data-rotulo="Preenchimento">{preench}</td>
                     <td data-rotulo="Ligado">
                       <label className="interruptor">
@@ -149,6 +149,44 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
   );
 }
 
+/** Dias da semana em que o campo é pedido e o alerta ao abrir o lançamento (campos do sistema e criados). */
+function DiasEAlerta({ dias, alerta, mudar }: { dias: number[]; alerta: string; mudar: (p: { dias_semana?: number[]; alerta?: string }) => void }) {
+  return (
+    <>
+      <div className="filtro"><span>Dias da semana</span>
+        <DiasSemana dias={dias} aoMudar={(d) => mudar({ dias_semana: d })} />
+        <p className="text-xs text-muted">
+          {dias.length ? <>Pedido só {textoDias(dias)}; nos outros dias o campo não aparece.</> : 'Pedido todos os dias.'} Vale o dia do movimento (o plantão que passa da meia-noite continua no dia em que começou).
+        </p>
+      </div>
+      <label className="filtro"><span>Alerta ao abrir o lançamento (opcional)</span>
+        <textarea className="input" rows={2} maxLength={300} value={alerta} placeholder="ex.: Confira a água do reservatório antes de abastecer." onChange={(e) => mudar({ alerta: e.target.value })} data-testid="cfg-campo-alerta" />
+        <span className="text-xs text-muted font-normal">Aparece numa janela quando o abastecedor abre o lançamento do veículo, nos dias em que o campo vale. Depois do OK, o lançamento segue normal.</span>
+      </label>
+    </>
+  );
+}
+
+function DiasSemana({ dias, aoMudar }: { dias: number[]; aoMudar: (d: number[]) => void }) {
+  const todos = !dias.length;
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Dias da semana" data-testid="cfg-campo-dias">
+      <button type="button" className="chip" aria-pressed={todos} onClick={() => aoMudar([])}>Todos os dias</button>
+      {DIAS_SEMANA_CURTO.map((nome, d) => {
+        const marcado = !todos && dias.includes(d);
+        return (
+          <button type="button" key={d} className="chip" aria-pressed={marcado} aria-label={DIAS_SEMANA_NOME[d]}
+            onClick={() => {
+              const prox = marcado ? dias.filter((x) => x !== d) : [...dias, d].sort((a, b) => a - b);
+              aoMudar(prox.length === 7 ? [] : prox);
+            }}
+          >{nome}</button>
+        );
+      })}
+    </div>
+  );
+}
+
 function PedirPara({ tipos, aoMudar }: { tipos: TipoVeiculo[]; aoMudar: (t: TipoVeiculo[]) => void }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -191,6 +229,7 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
         <PedirPara tipos={campo.tipos_veiculo} aoMudar={(t) => mudar({ tipos_veiculo: t })} />
         {(id === 'roleta' || id === 'arla') && <p className="text-xs text-muted">Além do tipo, vale o cadastro de cada veículo (“{id === 'roleta' ? 'Tem roleta' : 'Usa ARLA'}”), para exceções como ônibus sem catraca.</p>}
       </div>
+      <DiasEAlerta dias={campo.dias_semana ?? []} alerta={campo.alerta ?? ''} mudar={mudar} />
       <div className="filtro"><span>Preenchimento</span>
         <Opcoes
           nome="Preenchimento"
@@ -282,6 +321,7 @@ function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar:
       <div className="filtro"><span>Pedir para</span>
         <PedirPara tipos={c.tipos_veiculo} aoMudar={(t) => mudar({ tipos_veiculo: t })} />
       </div>
+      <DiasEAlerta dias={c.dias_semana ?? []} alerta={c.alerta ?? ''} mudar={mudar} />
       <div className="grid gap-2 tab:grid-cols-2">
         <Liga rotulo="Obrigatório" valor={c.obrigatorio} aoMudar={(v) => mudar({ obrigatorio: v })} testid="cfg-extra-obrigatorio" />
         <Liga rotulo="Campo ligado" dica="Desligado, deixa de ser pedido" valor={c.ativo} aoMudar={(v) => mudar({ ativo: v })} testid="cfg-extra-ativo" />

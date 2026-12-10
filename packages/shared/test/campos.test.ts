@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
+  alertasDoLancamento, camposDoVeiculo, configDoDia, diaDaSemana, textoDias, CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
 } from '../src';
 
 const onibus = { tipo: 'ONIBUS', usa_roleta: true, usa_arla: true };
@@ -95,5 +95,34 @@ describe('exemplo (placeholder) dos campos', () => {
     const item = { veiculo_id: 'x', numero_ordem: '1', situacao: 'ABASTECIDO' as const, na_lista: true, usa_roleta: true, roleta: 10, roleta_nao_lida_motivo: null };
     expect(verificarFechamento([{ ...item, a_concluir: ['diesel'] }])).toMatchObject({ ok: false, aConcluir: [{ numero_ordem: '1' }] });
     expect(verificarFechamento([{ ...item, a_concluir: [] }]).ok).toBe(true);
+  });
+
+  it('campo extra por dia da semana: dia do movimento, alerta e texto', () => {
+    expect(diaDaSemana('2026-12-12')).toBe(6); // sábado
+    expect(diaDaSemana('2026-12-13T00:00:00.000Z')).toBe(0);
+    const agua = { id: 'agua', rotulo: 'Água conferida?', tipo: 'sim_nao' as const, obrigatorio: true, ativo: true, tipos_veiculo: ['ONIBUS' as const], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [6], alerta: 'Confira a água do reservatório.' };
+    expect(camposDoVeiculo([agua], 'ONIBUS', 6)).toHaveLength(1);
+    expect(camposDoVeiculo([agua], 'ONIBUS', 5)).toHaveLength(0);
+    expect(camposDoVeiculo([agua], 'ONIBUS')).toHaveLength(1);
+    const cfgAgua = { ...CONFIG_PADRAO, campos_extras: [agua] };
+    expect(alertasDoLancamento(cfgAgua, onibus, 6)).toEqual([{ id: 'agua', rotulo: 'Água conferida?', texto: 'Confira a água do reservatório.' }]);
+    expect(alertasDoLancamento(cfgAgua, { ...onibus, tipo: 'APOIO' }, 6)).toEqual([]);
+    expect(alertasDoLancamento(cfgAgua, onibus, 5)).toEqual([]);
+    expect(alertasDoLancamento({ ...cfgAgua, campos_extras: [{ ...agua, alerta: '' }] }, onibus, 6)).toEqual([]);
+    expect(textoDias([6])).toBe('sábado');
+    expect(textoDias([1, 3, 5])).toBe('seg, qua e sex');
+    expect(textoDias([])).toBe('todos os dias');
+  });
+
+  it('dias da semana também nos campos do sistema: fora do dia o campo fica desligado', () => {
+    const cfg = mesclarConfig(CONFIG_PADRAO, {
+      campos_sistema: { ...CAMPOS_SISTEMA_PADRAO, arla: { ...CAMPOS_SISTEMA_PADRAO.arla, dias_semana: [1, 3], alerta: 'Complete o ARLA.' } },
+    });
+    expect(pedeCampo(configDoDia(cfg, 1), 'arla', onibus)).toBe(true);
+    expect(pedeCampo(configDoDia(cfg, 2), 'arla', onibus)).toBe(false);
+    expect(pedeCampo(configDoDia(cfg, 2), 'diesel', onibus)).toBe(true);
+    expect(alertasDoLancamento(cfg, onibus, 3)).toEqual([{ id: 'sis:arla', rotulo: 'ARLA (L)', texto: 'Complete o ARLA.' }]);
+    expect(alertasDoLancamento(cfg, maquina, 3)).toEqual([]); // máquina não usa ARLA
+    expect(alertasDoLancamento(cfg, onibus, 4)).toEqual([]);
   });
 });

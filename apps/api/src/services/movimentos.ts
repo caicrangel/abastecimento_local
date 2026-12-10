@@ -12,6 +12,8 @@ import {
   verificarFechamento,
   type Config,
   camposAConcluir,
+  configDoDia,
+  diaDaSemana,
   exigeCampo,
   pedeCampo,
 } from '@cbh/shared';
@@ -69,6 +71,11 @@ export async function exigirMovimentoAberto(tx: Tx, movimentoId?: string) {
   if (!m) throw erro(409, 'SEM_MOVIMENTO_ABERTO', 'Nenhum movimento aberto. Abra o movimento no Painel.');
   if (m.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', `O movimento de ${formatDataBR(isoData(m.data_referencia))} está fechado.`);
   return m;
+}
+
+/** Configuração como vale no dia do movimento: campos marcados para outros dias da semana ficam desligados. */
+export function doDia(cfg: Config, m: { data_referencia: Date }): Config {
+  return configDoDia(cfg, diaDaSemana(isoData(m.data_referencia)!));
 }
 
 // ------------------------------------------------------------------ leitura da roleta (RN-06)
@@ -216,7 +223,8 @@ export function aConcluirDe(
 }
 
 export async function itensConferencia(tx: Tx, movimentoId: string) {
-  const cfg = await obterConfig();
+  const mov = await tx.movimentos.findUniqueOrThrow({ where: { id: movimentoId }, select: { data_referencia: true } });
+  const cfg = doDia(await obterConfig(), mov);
   const [linhas, abast] = await Promise.all([
     tx.movimento_veiculos.findMany({
       where: { movimento_id: movimentoId },
@@ -435,9 +443,10 @@ export async function marcarNaoAbastecido(
   usuarioId: string,
   d: DadosLeitura & { motivo_id?: string | null; ciencia?: boolean; observacao?: string | null },
 ) {
-  const cfg = await obterConfig();
+  const cfgBase = await obterConfig();
   return prisma.$transaction(async (tx) => {
     const m = await exigirMovimentoAberto(tx, movimentoId);
+    const cfg = doDia(cfgBase, m);
     const linha = await tx.movimento_veiculos.findUnique({
       where: { movimento_id_veiculo_id: { movimento_id: m.id, veiculo_id: veiculoId } },
       include: { veiculo: true },
@@ -522,9 +531,10 @@ export async function marcarLote(
   usuarioId: string,
   d: { itens: { veiculo_id: string; roleta?: number | null }[]; motivo_id?: string | null; ciencia?: boolean; observacao?: string | null },
 ) {
-  const cfg = await obterConfig();
+  const cfgBase = await obterConfig();
   return prisma.$transaction(async (tx) => {
     const m = await exigirMovimentoAberto(tx, movimentoId);
+    const cfg = doDia(cfgBase, m);
     const motivo = await motivoValido(tx, d.motivo_id);
     const ids = [...new Set(d.itens.map((i) => i.veiculo_id))];
     const linhas = await tx.movimento_veiculos.findMany({
@@ -639,8 +649,8 @@ export async function ultimosAbastecimentos(): Promise<Map<string, Date>> {
 }
 
 export async function montarQuadro(movimentoId: string, usuarioId: string | null) {
-  const cfg = await obterConfig();
   const m = await prisma.movimentos.findUniqueOrThrow({ where: { id: movimentoId } });
+  const cfg = doDia(await obterConfig(), m);
   const dataRef = isoData(m.data_referencia)!;
   const aberto = m.status === 'ABERTO';
   const [linhas, abast, leituras] = await Promise.all([

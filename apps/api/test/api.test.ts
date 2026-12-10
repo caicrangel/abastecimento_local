@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { criarUsuario, criarVeiculos, entrar, fotoJpeg, lancar, limparBanco, multipart, novoApp, prisma } from './helpers';
 import { abrirMovimento } from '../src/services/movimentos';
 import { dataDB } from '../src/lib/util';
+import { diaDaSemana } from '@cbh/shared';
 
 let app: FastifyInstance;
 let admin: string;
@@ -788,6 +789,54 @@ describe('concluir lançamento depois (laranja)', () => {
     const [v] = await criarVeiculos(1);
     await abrir();
     expect((await lancar(app, marcos, { veiculo_id: v.id, roleta: 1, arla_l: 0 })).statusCode).toBe(400);
+  });
+});
+
+describe('campo extra só em alguns dias da semana (com alerta)', () => {
+  it('é pedido no dia do movimento marcado e some nos outros dias', async () => {
+    const [v1, v2] = await criarVeiculos(2);
+    const mov = (await abrir()) as { id: string; data_referencia: string };
+    const hoje = diaDaSemana(mov.data_referencia);
+    const campo = (dias: number[]) => ({
+      id: 'agua', rotulo: 'Água conferida?', tipo: 'sim_nao', obrigatorio: true, ativo: true, tipos_veiculo: [],
+      dias_semana: dias, alerta: 'Confira a água do reservatório antes de abastecer.',
+    });
+    const put = (dias: number[]) => app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [campo(dias)] } });
+    // outro dia: não é pedido (nem gravado)
+    expect((await put([(hoje + 1) % 7])).statusCode).toBe(200);
+    const fora = await lancar(app, marcos, { veiculo_id: v1.id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'sim' }) });
+    expect(fora.statusCode, fora.body).toBe(201);
+    expect(fora.json().extras).toEqual({});
+    // hoje: obrigatório
+    expect((await put([hoje])).statusCode).toBe(200);
+    const pub = (await get('/api/configuracoes/publico', marcos)).json();
+    expect(pub.campos_extras[0]).toMatchObject({ dias_semana: [hoje], alerta: expect.stringContaining('água') });
+    expect((await lancar(app, marcos, { veiculo_id: v2.id, roleta: 1, arla_l: 0, diesel_l: 50 })).statusCode).toBe(400);
+    const ok = await lancar(app, marcos, { veiculo_id: v2.id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'sim' }) });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().extras).toEqual({ agua: true });
+    // dia inválido é recusado
+    expect((await put([7])).statusCode).toBe(400);
+  });
+});
+
+describe('campos do sistema por dia da semana', () => {
+  it('roleta e diesel marcados para outro dia não são pedidos no movimento de hoje e o fechamento não cobra', async () => {
+    const [v] = await criarVeiculos(1);
+    const mov = (await abrir()) as { id: string; data_referencia: string };
+    const amanha = (diaDaSemana(mov.data_referencia) + 1) % 7;
+    const cs = (await get('/api/configuracoes', admin)).json().config.campos_sistema;
+    const r = await app.inject({
+      method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin },
+      payload: { campos_sistema: { ...cs, roleta: { ...cs.roleta, dias_semana: [amanha] }, diesel: { ...cs.diesel, dias_semana: [amanha], alerta: 'Só amanhã' } } },
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const pend = (await get('/api/lancamento/pendentes', marcos)).json().veiculos.find((x: { veiculo_id: string }) => x.veiculo_id === v.id);
+    expect(pend.usa_roleta).toBe(false);
+    const ok = await lancar(app, marcos, { veiculo_id: v.id, arla_l: 0 });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json()).toMatchObject({ diesel_l: null, roleta: null, usa_diesel: false, usa_roleta: false });
+    expect((await post(`/api/movimentos/${mov.id}/fechar`, admin)).statusCode).toBe(200);
   });
 });
 

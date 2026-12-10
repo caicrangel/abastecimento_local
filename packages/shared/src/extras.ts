@@ -32,6 +32,10 @@ export const campoExtraSchema = z
     opcoes: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
     min: z.number().nullable().optional().default(null),
     max: z.number().nullable().optional().default(null),
+    /** Dias da semana em que o campo é pedido (0 = domingo … 6 = sábado; vazio = todos os dias). Vale o dia do movimento. */
+    dias_semana: z.array(z.number().int().min(0).max(6)).max(7).optional().default([]),
+    /** Aviso mostrado ao abrir o lançamento do veículo nos dias em que o campo vale (vazio = sem aviso). */
+    alerta: z.string().trim().max(300).optional().default(''),
   })
   .refine((c) => c.tipo !== 'opcoes' || c.opcoes.length >= 2, { message: 'A lista precisa de pelo menos 2 opções', path: ['opcoes'] });
 export type CampoExtra = z.infer<typeof campoExtraSchema>;
@@ -59,9 +63,34 @@ export function idCampoExtra(rotulo: string, existentes: string[]) {
   return id;
 }
 
-/** Campos que valem para o veículo (ativos e do tipo dele). */
-export function camposDoVeiculo(campos: CampoExtra[], tipoVeiculo: string) {
-  return campos.filter((c) => c.ativo && (!c.tipos_veiculo.length || c.tipos_veiculo.includes(tipoVeiculo as never)));
+export const DIAS_SEMANA_CURTO = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
+export const DIAS_SEMANA_NOME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'] as const;
+
+/** Dia da semana (0 = domingo) de uma data AAAA-MM-DD (a data do movimento, não a hora do relógio). */
+export function diaDaSemana(dataIso: string): number {
+  return new Date(`${dataIso.slice(0, 10)}T12:00:00Z`).getUTCDay();
+}
+
+/** "todos os dias", "sábado", "seg, qua e sex". */
+export function textoDias(dias: number[] | undefined): string {
+  if (!dias?.length || dias.length === 7) return 'todos os dias';
+  const n = [...dias].sort((a, b) => a - b);
+  if (n.length === 1) return DIAS_SEMANA_NOME[n[0]];
+  const c = n.map((d) => DIAS_SEMANA_CURTO[d].toLowerCase());
+  return `${c.slice(0, -1).join(', ')} e ${c[c.length - 1]}`;
+}
+
+/**
+ * Campos que valem para o veículo (ativos e do tipo dele). Com `diaSemana`, só os pedidos naquele dia
+ * (o dia do movimento); sem ele, ignora os dias (ex.: exibir valores já gravados).
+ */
+export function camposDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, diaSemana?: number) {
+  return campos.filter(
+    (c) =>
+      c.ativo &&
+      (!c.tipos_veiculo.length || c.tipos_veiculo.includes(tipoVeiculo as never)) &&
+      (diaSemana === undefined || !c.dias_semana?.length || c.dias_semana.includes(diaSemana)),
+  );
 }
 
 const vazio = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -70,11 +99,11 @@ const vazio = (v: unknown) => v === undefined || v === null || (typeof v === 'st
  * Valida e normaliza os valores enviados (texto do formulário ou JSON).
  * Devolve só os campos conhecidos que valem para o veículo; `erros` por id do campo.
  */
-export function validarExtras(campos: CampoExtra[], tipoVeiculo: string, entrada: Record<string, unknown> | null | undefined) {
+export function validarExtras(campos: CampoExtra[], tipoVeiculo: string, entrada: Record<string, unknown> | null | undefined, diaSemana?: number) {
   const valores: ValoresExtras = {};
   const erros: Record<string, string> = {};
   const e = entrada ?? {};
-  for (const c of camposDoVeiculo(campos, tipoVeiculo)) {
+  for (const c of camposDoVeiculo(campos, tipoVeiculo, diaSemana)) {
     const bruto = e[c.id];
     if (vazio(bruto)) {
       if (c.obrigatorio) erros[c.id] = `Informe ${c.rotulo}.`;

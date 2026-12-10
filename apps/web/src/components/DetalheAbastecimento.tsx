@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
+import { diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -138,7 +138,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   const [erro, setErro] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: async () => {
-      const ex = checarExtrasForm(config.campos_extras, a.tipo, extras);
+      const ex = checarExtrasForm(config.campos_extras, a.tipo, extras, diaDaSemana(a.data_referencia));
       setErrosExtras(ex.erros);
       if (Object.keys(ex.erros).length) throw new Error(Object.values(ex.erros)[0]);
       const corpo: Record<string, unknown> = { justificativa: just || null, extras: ex.valores };
@@ -189,7 +189,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
         </div>
         {fotoUrl && <p className="campo-dica">A foto nova substitui a atual ao salvar.</p>}
       </div>
-      <CamposExtras campos={config.campos_extras} tipoVeiculo={a.tipo} valores={extras} set={setExtras} erros={errosExtras} prefixo="c-extra" />
+      <CamposExtras campos={config.campos_extras} tipoVeiculo={a.tipo} diaSemana={diaDaSemana(a.data_referencia)} valores={extras} set={setExtras} erros={errosExtras} prefixo="c-extra" />
       <Campo rotulo={admin ? 'Justificativa (obrigatória)' : 'Justificativa (opcional)'} htmlFor="c-just">
         <input id="c-just" className="input" value={just} onChange={(e) => setJust(e.target.value)} required={admin} minLength={admin ? 3 : 0} data-testid="corrigir-justificativa" />
       </Campo>

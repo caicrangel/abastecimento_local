@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { camposDoVeiculo, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { alertasDoLancamento, camposDoVeiculo, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -54,6 +54,8 @@ export function Lancar() {
   const [diesel, setDiesel] = useState('');
   const [km, setKm] = useState('');
   const [extras, setExtras] = useState<EstadoExtras>(extrasVazios());
+  /** veículo cujo aviso do dia (ex.: conferir a água no sábado) já recebeu OK */
+  const [avisoOk, setAvisoOk] = useState<string | null>(null);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erroGeral, setErroGeral] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState(false);
@@ -115,6 +117,13 @@ export function Lancar() {
     );
   }
 
+  // campos extras de alguns dias da semana (ex.: água no sábado): vale o dia do movimento
+  const diaMov = diaDaSemana(mov.data_referencia);
+  // campos marcados para outros dias da semana ficam desligados hoje
+  const cfgDia = configDoDia(config, diaMov);
+  const avisos = veiculo ? alertasDoLancamento(config, veiculo, diaMov) : [];
+  const mostrarAviso = !!veiculo && avisos.length > 0 && avisoOk !== veiculo.veiculo_id;
+
   const escolher = (id: string | null) => {
     limpar(true);
     setVeiculoId(id);
@@ -137,10 +146,10 @@ export function Lancar() {
     }
   };
 
-  const cs = config.campos_sistema;
+  const cs = cfgDia.campos_sistema;
   // o que vale na hora de salvar: "pode concluir depois" aceita ficar em branco (o veículo fica laranja)
   const csL = camposParaLancar(cs);
-  const usaDiesel = !!veiculo && pedeCampo(config, 'diesel', veiculo);
+  const usaDiesel = !!veiculo && pedeCampo(cfgDia, 'diesel', veiculo);
   const volumes = veiculo
     ? validarVolumes({
         diesel: parseDecimalBR(diesel),
@@ -163,11 +172,11 @@ export function Lancar() {
       e.roleta = leitura.naoLida ? 'Escolha o motivo de não ter lido.' : 'Anote a roleta (ou confirme a leitura).';
     }
     if (exigeCampo({ campos_sistema: csL }, 'foto', veiculo) && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
-    if (pedeCampo(config, 'km', veiculo)) {
+    if (pedeCampo(cfgDia, 'km', veiculo)) {
       if (km && parseInteiro(km) === null) e.km = 'Km inválido.';
       else if (!km && csL.km.obrigatorio) e.km = `Informe ${cs.km.rotulo}.`;
     }
-    for (const [k, v] of Object.entries(checarExtrasForm(config.campos_extras, veiculo.tipo, extras).erros)) e[`extra_${k}`] = v;
+    for (const [k, v] of Object.entries(checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).erros)) e[`extra_${k}`] = v;
     return e;
   };
 
@@ -198,8 +207,8 @@ export function Lancar() {
       if (l.roleta_nao_lida_motivo) campos.roleta_nao_lida_motivo = l.roleta_nao_lida_motivo;
       if (l.confirma_leitura) campos.confirma_leitura = 'true';
     }
-    if (pedeCampo(config, 'km', veiculo) && km) campos.odometro_km = km;
-    const ex = checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores;
+    if (pedeCampo(cfgDia, 'km', veiculo) && km) campos.odometro_km = km;
+    const ex = checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores;
     if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
     const id = veiculo.veiculo_id;
@@ -286,10 +295,10 @@ export function Lancar() {
         {veiculo && (
           <>
             {/* campos na ordem de Configurações → Lançamento */}
-            {ordemEfetiva(config.ordem_campos, config.campos_extras).map((idCampo) => {
+            {ordemEfetiva(config.ordem_campos, cfgDia.campos_extras).map((idCampo) => {
               const limparErroExtras = () => setErros((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !k.startsWith('extra_'))));
               if (!idCampo.startsWith(SIS)) {
-                const extra = camposDoVeiculo(config.campos_extras, veiculo.tipo).find((c) => c.id === idCampo);
+                const extra = camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).find((c) => c.id === idCampo);
                 if (!extra) return null;
                 return <CamposExtras key={idCampo} campos={[extra]} tipoVeiculo={veiculo.tipo} valores={extras} set={(v) => { setExtras(v); limparErroExtras(); }} erros={erros} />;
               }
@@ -301,7 +310,7 @@ export function Lancar() {
                     </section>
                   ) : null;
                 case 'foto':
-                  return pedeCampo(config, 'foto', veiculo) ? (
+                  return pedeCampo(cfgDia, 'foto', veiculo) ? (
                     <section key={idCampo}>
                       <span className="campo-label">{cs.foto.rotulo}{sufixoCampo(cs.foto) && <span className="text-muted font-normal">{sufixoCampo(cs.foto)}</span>}</span>
                       <input ref={inputFoto} type="file" accept="image/*" capture="environment" className="sr-only" id="foto" onChange={(e) => aoFoto(e.target.files?.[0])} data-testid="input-foto" />
@@ -344,7 +353,7 @@ export function Lancar() {
                     </section>
                   ) : null;
                 case 'km':
-                  return pedeCampo(config, 'km', veiculo) ? (
+                  return pedeCampo(cfgDia, 'km', veiculo) ? (
                     <section key={idCampo}>
                       <Campo rotulo={cs.km.rotulo + sufixoCampo(cs.km)} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
                         <input id="km" className="input input-grande" inputMode="numeric" autoComplete="off" placeholder={cs.km.exemplo || undefined} value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
@@ -378,15 +387,32 @@ export function Lancar() {
             {veiculo.usa_roleta && <Info rotulo={cs.roleta.rotulo}>{leitura.naoLida ? `Não lida (${leitura.motivoNaoLida})` : <span className="num text-xl">{formatInteiro(parseInteiro(leitura.valor))}</span>}</Info>}
             {veiculo.usa_arla && <Info rotulo={cs.arla.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(arla))}</span></Info>}
             {usaDiesel && <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))}</span></Info>}
-            {pedeCampo(config, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
-            {pedeCampo(config, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
-            <InfoExtras campos={config.campos_extras} valores={checarExtrasForm(config.campos_extras, veiculo.tipo, extras).valores} />
+            {pedeCampo(cfgDia, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
+            {pedeCampo(cfgDia, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
+            <InfoExtras campos={cfgDia.campos_extras} valores={checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores} />
           </dl>
           {fotoUrl && <img src={fotoUrl} alt="" className="w-full max-h-48 object-contain rounded-[var(--r-sm)] bg-surface-2 mb-4" />}
           {erroGeral && <p className="campo-erro mb-3" role="alert">{erroGeral}</p>}
           <div className="flex gap-2">
             <button className="btn btn-ghost" onClick={() => setConfirmar(false)}>Voltar</button>
             <button className="btn btn-primary btn-lg flex-1" disabled={enviando} onClick={() => void enviar()} data-testid="btn-confirmar">{enviando ? 'Enviando…' : 'Confirmar'}</button>
+          </div>
+        </Sheet>
+      )}
+      {mostrarAviso && veiculo && (
+        <Sheet aberto aoFechar={() => escolher(null)} titulo={<>Antes de abastecer o <span className="num text-3xl">{veiculo.numero_ordem}</span></>} id="aviso-lancamento">
+          <div className="flex flex-col gap-3" data-testid="aviso-do-dia">
+            {avisos.map((a) => (
+              <div key={a.id} className="rounded-[var(--r-sm)] border-2 border-warn p-4 flex gap-3 items-start">
+                <IcAlerta className="text-warn shrink-0 mt-0.5" tamanho={28} />
+                <p className="text-lg font-semibold whitespace-pre-line">{a.texto}</p>
+              </div>
+            ))}
+            <p className="text-sm text-muted">Hoje ({DIAS_SEMANA_NOME[diaMov]}) o lançamento pede {avisos.map((a) => `“${a.rotulo}”`).join(', ')}.</p>
+          </div>
+          <div className="flex gap-2 mt-5">
+            <button className="btn btn-ghost" onClick={() => escolher(null)}>Voltar</button>
+            <button className="btn btn-primary btn-lg flex-1" onClick={() => setAvisoOk(veiculo.veiculo_id)} data-testid="ok-aviso" autoFocus>OK, continuar</button>
           </div>
         </Sheet>
       )}

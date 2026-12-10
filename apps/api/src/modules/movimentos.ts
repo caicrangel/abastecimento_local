@@ -9,6 +9,7 @@ import { dataDB, num } from '../lib/util';
 import { usuarioDe } from '../plugins/auth';
 import {
   abrirMovimento,
+  doDia,
   desfazerMarcacao,
   estadoAtual,
   fecharMovimento,
@@ -139,7 +140,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     const q = z.object({ maquinas: z.enum(['0', '1']).optional(), incluir: z.string().uuid().optional() }).parse(req.query);
     const m = await movimentoAberto();
     if (!m) return { movimento_id: null, veiculos: [] };
-    const cfg = await obterConfig();
+    const cfg = doDia(await obterConfig(), m);
     const linhas = await prisma.movimento_veiculos.findMany({
       where: { movimento_id: m.id, OR: [{ situacao: 'PENDENTE' }, ...(q.incluir ? [{ veiculo_id: q.incluir, situacao: 'NAO_ABASTECIDO' as const }] : [])] },
       include: { veiculo: true },
