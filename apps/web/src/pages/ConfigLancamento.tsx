@@ -83,7 +83,7 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                 const ligado = l.c.ativo;
                 const valeTipo = vale(l.c.tipos_veiculo, filtro);
                 const apagado = !ligado || !valeTipo;
-                const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '') + (l.c.tipo !== 'foto' && l.c.exigir_foto ? ' + foto' : '');
+                const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo + (l.id !== 'foto' && l.c.exigir_foto ? ' + foto' : '') : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '') + (l.c.tipo !== 'foto' && l.c.exigir_foto ? ' + foto' : '');
                 const depois = l.sistema && 'concluir_depois' in l.c && l.c.concluir_depois;
                 const preench = !l.c.obrigatorio ? 'Opcional' : depois ? 'Obrigatório, pode concluir depois' : l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : 'Obrigatório';
                 const sufixoCadastro = l.sistema && (l.id === 'roleta' || l.id === 'arla') ? ' · conforme o cadastro do veículo' : '';
@@ -267,6 +267,15 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
         <div className="filtro"><span>Atalhos de litros (até 8 botões)</span>
           <ListaEditavel tipo="numero" itens={c.atalhos_arla} max={8} placeholder="Litros (ex.: 15)" aoMudar={(v) => set('atalhos_arla', v)} testid="atalhos-arla" />
         </div>
+      )}
+      {id !== 'foto' && (
+        <Liga
+          rotulo="Exigir foto"
+          dica="Quando o valor for digitado, pede uma foto para comprovar (contraprova)"
+          valor={!!campo.exigir_foto}
+          aoMudar={(v) => mudar({ exigir_foto: v })}
+          testid="cfg-sis-exigir-foto"
+        />
       )}
       <Liga rotulo="Campo ligado" dica="Desligado, deixa de ser pedido" valor={campo.ativo} aoMudar={(v) => mudar({ ativo: v })} testid="cfg-sis-ativo" />
       {!campo.ativo && <p className="rounded-[var(--r-sm)] border-l-4 border-bad bg-[color-mix(in_srgb,var(--bad)_9%,var(--surface))] p-3 text-sm">{info.desligar} O histórico já gravado continua.</p>}

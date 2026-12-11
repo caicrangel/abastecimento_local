@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
+import { chaveFotoSistema, diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -8,7 +8,7 @@ import type { Abastecimento } from '../lib/tipos';
 import { Flags } from './AcoesVeiculo';
 import { comprimirFoto } from '../lib/foto';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraVazia, type EstadoLeitura } from './Campos';
-import { CamposExtras, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras, type FotosForm } from './CamposExtras';
+import { CamposExtras, FotoExtra, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras, type FotosForm } from './CamposExtras';
 import { IcCadeado, IcCamera, IcLapis, IcLixo } from './Icones';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
@@ -181,6 +181,21 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
         </Campo>
       )}
       {a.usa_roleta && <CampoRoleta id="c-roleta" l={leitura} set={setLeitura} anterior={a.roleta_anterior} />}
+      {/* fotos de contraprova dos campos do sistema ("Exigir foto") */}
+      {(['roleta', 'arla', 'diesel', 'km'] as const)
+        .filter((id) => cs[id].exigir_foto || a.fotos_extras?.includes(chaveFotoSistema(id)))
+        .filter((id) => (id === 'roleta' ? a.usa_roleta : id === 'arla' ? a.usa_arla : id === 'diesel' ? usaDiesel : true))
+        .map((id) => {
+          const k = chaveFotoSistema(id);
+          return (
+            <div key={k}>
+              <span className="campo-label">{cs[id].rotulo}</span>
+              <FotoExtra id={`c-${k}`} campo={k} rotulo="Foto para comprovar" blob={fotosExtras[k] ?? null}
+                atual={a.fotos_extras?.includes(k) ? `/api/fotos/${a.id}?campo=${k}&thumb=1` : null} erro={false}
+                set={(b) => setFotosExtras((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; })} />
+            </div>
+          );
+        })}
       <div>
         <span className="campo-label">{cs.foto.rotulo}</span>
         <input type="file" accept="image/*" capture="environment" className="sr-only" id="c-foto" onChange={(e) => { void aoFoto(e.target.files?.[0]); e.target.value = ''; }} data-testid="corrigir-foto" />

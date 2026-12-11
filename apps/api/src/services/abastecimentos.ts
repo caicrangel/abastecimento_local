@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, CAMPOS_SISTEMA, camposSistemaComFoto, chaveFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
@@ -132,6 +132,10 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   if (Object.keys(errosFoto).length) {
     throw erro(400, 'VALIDACAO', Object.values(errosFoto)[0], { campos: Object.fromEntries(Object.entries(errosFoto).map(([k, v]) => [`extra_${k}`, v])) });
   }
+  // fotos de contraprova dos campos do sistema ("Exigir foto"): cobradas quando o valor foi informado
+  const comFotoSis = camposSistemaComFoto(cfg, veiculo).map(chaveFotoSistema);
+  const errosFotoSis = validarFotosSistema(cfg, veiculo, e, (k) => !!fotosExtras[k]);
+  if (Object.keys(errosFotoSis).length) throw erro(400, 'VALIDACAO', Object.values(errosFotoSis)[0], { campos: errosFotoSis });
 
   const dataRef = isoData(m.data_referencia)!;
   // valida a leitura antes de gravar a foto
@@ -141,7 +145,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   const salvo = foto ? await salvarFoto(foto.buffer, veiculo.numero_ordem) : { rel: 'REMOVIDA', bytes: 0 };
   const salvosExtras: FotosExtras = {};
   try {
-    for (const id of comFoto) {
+    for (const id of [...comFoto, ...comFotoSis]) {
       if (!fotosExtras[id]) continue;
       const f = await salvarFoto(fotosExtras[id], veiculo.numero_ordem);
       salvosExtras[id] = { path: f.rel, bytes: f.bytes };
@@ -317,6 +321,7 @@ export async function concluir(
   usuario: { id: string; perfil: string },
   e: DadosLeitura & { diesel_l?: number | null; arla_l?: number | null; odometro_km?: number | null },
   foto: { buffer: Buffer } | null,
+  fotosExtras: Record<string, Buffer> = {},
 ) {
   const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
   if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
@@ -335,8 +340,12 @@ export async function concluir(
   if (faltam.has('arla') && vazio(e.arla_l)) erros.arla = `Informe ${cs.arla.rotulo}. Zero é válido.`;
   if (faltam.has('km') && vazio(e.odometro_km)) erros.km = `Informe ${cs.km.rotulo}.`;
   if (faltam.has('foto') && !foto) erros.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
-  if (Object.keys(erros).length) throw erro(400, 'VALIDACAO', Object.values(erros)[0], { campos: erros });
   const veiculo = comCamposEfetivos(cfg, a.veiculo);
+  // foto de contraprova dos campos que estão sendo concluídos agora
+  const sisFaltam = [...faltam] as CampoSistemaId[];
+  Object.assign(erros, validarFotosSistema(cfg, veiculo, e, (k) => !!fotosExtras[k] || !!lerFotosExtras(a.fotos_extras)[k], sisFaltam));
+  if (Object.keys(erros).length) throw erro(400, 'VALIDACAO', Object.values(erros)[0], { campos: erros });
+  const chavesFoto = camposSistemaComFoto(cfg, veiculo).filter((x) => faltam.has(x)).map(chaveFotoSistema).filter((k) => fotosExtras[k]);
   const diesel = faltam.has('diesel') ? e.diesel_l! : num(a.diesel_l);
   const arla = faltam.has('arla') ? e.arla_l! : num(a.arla_l);
   const vol = validarVolumes({
@@ -351,13 +360,19 @@ export async function concluir(
   if (Object.keys(vol.erros).length) throw erro(400, 'VALIDACAO', Object.values(vol.erros)[0], { campos: vol.erros });
   const leitura = faltam.has('roleta') ? await processarLeitura(prisma, veiculo, isoData(a.movimento.data_referencia)!, e, usuario.id, cfg) : null;
   const salvo = faltam.has('foto') && foto ? await salvarFoto(foto.buffer, a.veiculo.numero_ordem) : null;
+  const novasFotos: FotosExtras = {};
   try {
+    for (const k of chavesFoto) {
+      const f = await salvarFoto(fotosExtras[k], a.veiculo.numero_ordem);
+      novasFotos[k] = { path: f.rel, bytes: f.bytes };
+    }
     await prisma.$transaction(async (tx) => {
       const data: Prisma.abastecimentosUncheckedUpdateInput = { flags: [...new Set([...a.flags, ...vol.flags])] };
       if (faltam.has('diesel')) data.diesel_l = arred1(diesel!);
       if (faltam.has('arla')) data.arla_l = arred1(arla!);
       if (faltam.has('km')) data.odometro_km = e.odometro_km!;
       if (salvo) Object.assign(data, { foto_path: salvo.rel, foto_bytes: salvo.bytes });
+      if (Object.keys(novasFotos).length) data.fotos_extras = { ...lerFotosExtras(a.fotos_extras), ...novasFotos };
       await tx.abastecimentos.update({ where: { id }, data });
       if (leitura) await tx.movimento_veiculos.update({ where: { id: mv.id }, data: { ...leitura, atualizado_por: usuario.id } });
       await auditar(tx, {
@@ -370,12 +385,14 @@ export async function concluir(
           ...(faltam.has('km') ? { odometro_km: e.odometro_km } : {}),
           ...(leitura ? { roleta: e.roleta ?? null, roleta_nao_lida_motivo: e.roleta_nao_lida_motivo ?? null } : {}),
           ...(salvo ? { foto_path: salvo.rel } : {}),
+          ...(Object.keys(novasFotos).length ? { fotos: Object.keys(novasFotos) } : {}),
         },
         usuario_id: usuario.id,
       });
     });
   } catch (err) {
     if (salvo) await apagarFoto(salvo.rel);
+    for (const f of Object.values(novasFotos)) await apagarFoto(f.path);
     throw err;
   }
   return { id, avisos: vol.avisos };
@@ -430,7 +447,9 @@ export async function trocarFoto(id: string, usuario: { id: string; perfil: stri
   const fotosAntes = lerFotosExtras(a.fotos_extras);
   if (campo) {
     const c = cfg.campos_extras.find((x) => x.id === campo);
-    if ((!c || !pedeFotoExtra(c)) && !fotosAntes[campo]) throw erro(400, 'VALIDACAO', 'Este campo não pede foto.');
+    const sis = CAMPOS_SISTEMA.find((x) => chaveFotoSistema(x) === campo);
+    const pede = sis ? sis !== 'foto' && !!cfg.campos_sistema[sis].exigir_foto : !!c && pedeFotoExtra(c);
+    if (!pede && !fotosAntes[campo]) throw erro(400, 'VALIDACAO', 'Este campo não pede foto.');
   }
   const anterior = campo ? fotosAntes[campo]?.path ?? 'REMOVIDA' : a.foto_path;
   const salvo = await salvarFoto(foto, a.veiculo.numero_ordem);

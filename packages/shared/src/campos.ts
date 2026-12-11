@@ -28,6 +28,8 @@ export const campoSistemaSchema = z.object({
   dias_semana: z.array(z.number().int().min(0).max(6)).max(7).optional().default([]),
   /** Aviso mostrado ao abrir o lançamento nos dias em que o campo vale (vazio = sem aviso). */
   alerta: z.string().trim().max(300).optional().default(''),
+  /** Pede também uma foto como contraprova do valor digitado (não vale para o campo Foto, que já é foto). */
+  exigir_foto: z.boolean().optional().default(false),
 });
 export type CampoSistema = z.infer<typeof campoSistemaSchema>;
 
@@ -64,11 +66,11 @@ export const CAMPO_SISTEMA_INFO: Record<CampoSistemaId, { tipo: string; alimenta
 };
 
 export const CAMPOS_SISTEMA_PADRAO: CamposSistema = {
-  roleta: { concluir_depois: false, dias_semana: [], alerta: '', rotulo: 'Roleta', dica: '', exemplo: '000000', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  foto: { concluir_depois: false, dias_semana: [], alerta: '', rotulo: 'Foto do odômetro', dica: '', exemplo: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  arla: { concluir_depois: false, dias_semana: [], alerta: '', rotulo: 'ARLA (L)', dica: '', exemplo: '0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  diesel: { concluir_depois: false, dias_semana: [], alerta: '', rotulo: 'Diesel (L)', dica: '', exemplo: '0,0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
-  km: { concluir_depois: false, dias_semana: [], alerta: '', rotulo: 'Odômetro (km)', dica: '', exemplo: '000000', ativo: false, obrigatorio: false, tipos_veiculo: [] },
+  roleta: { concluir_depois: false, dias_semana: [], alerta: '', exigir_foto: false, rotulo: 'Roleta', dica: '', exemplo: '000000', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  foto: { concluir_depois: false, dias_semana: [], alerta: '', exigir_foto: false, rotulo: 'Foto do odômetro', dica: '', exemplo: '', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  arla: { concluir_depois: false, dias_semana: [], alerta: '', exigir_foto: false, rotulo: 'ARLA (L)', dica: '', exemplo: '0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  diesel: { concluir_depois: false, dias_semana: [], alerta: '', exigir_foto: false, rotulo: 'Diesel (L)', dica: '', exemplo: '0,0', ativo: true, obrigatorio: true, tipos_veiculo: [] },
+  km: { concluir_depois: false, dias_semana: [], alerta: '', exigir_foto: false, rotulo: 'Odômetro (km)', dica: '', exemplo: '000000', ativo: false, obrigatorio: false, tipos_veiculo: [] },
 };
 export const ORDEM_CAMPOS_PADRAO = CAMPOS_SISTEMA.map((c) => SIS + c);
 
@@ -115,6 +117,43 @@ export function exigeCampo(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos)
 /** Obrigatório que pode ficar em branco no lançamento e ser concluído depois. */
 export function concluiDepois(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos): boolean {
   return exigeCampo(cfg, id, v) && !!cfg.campos_sistema[id].concluir_depois;
+}
+
+/** Chave da foto de contraprova de um campo do sistema (em fotos_extras, ao lado das dos campos criados). */
+export const chaveFotoSistema = (id: CampoSistemaId) => `sis_${id}`;
+
+/** O campo do sistema pede foto de contraprova para este veículo ("Exigir foto" ligado e campo pedido). */
+export function pedeFotoSistema(cfg: CfgCampos, id: CampoSistemaId, v: VeiculoCampos): boolean {
+  return id !== 'foto' && !!cfg.campos_sistema[id].exigir_foto && pedeCampo(cfg, id, v);
+}
+
+/** Campos do sistema que pedem foto de contraprova para o veículo. */
+export function camposSistemaComFoto(cfg: CfgCampos, v: VeiculoCampos): CampoSistemaId[] {
+  return CAMPOS_SISTEMA.filter((id) => pedeFotoSistema(cfg, id, v));
+}
+
+export interface ValoresSistema {
+  roleta?: number | null;
+  arla_l?: number | null;
+  diesel_l?: number | null;
+  odometro_km?: number | null;
+}
+
+/**
+ * Fotos de contraprova dos campos do sistema: cobradas quando o valor foi informado
+ * (roleta "não consegui ler" ou campo deixado para concluir depois não pedem foto agora).
+ * Erros por "foto_<id do campo>".
+ */
+export function validarFotosSistema(cfg: CfgCampos, v: VeiculoCampos, d: ValoresSistema, temFoto: (chave: string) => boolean, so?: CampoSistemaId[]): Record<string, string> {
+  const valor: Record<CampoSistemaId, number | null | undefined> = { roleta: d.roleta, foto: null, arla: d.arla_l, diesel: d.diesel_l, km: d.odometro_km };
+  const erros: Record<string, string> = {};
+  for (const id of camposSistemaComFoto(cfg, v)) {
+    if (so && !so.includes(id)) continue;
+    const x = valor[id];
+    if (x === null || x === undefined || Number.isNaN(x) || temFoto(chaveFotoSistema(id))) continue;
+    erros[`foto_${id}`] = `${cfg.campos_sistema[id].rotulo}: tire a foto para comprovar.`;
+  }
+  return erros;
 }
 
 /** Complemento do nome do campo no formulário de lançamento. */

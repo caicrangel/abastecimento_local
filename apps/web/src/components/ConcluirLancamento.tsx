@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatLitros, parseDecimalBR, parseInteiro, validarVolumes, type CampoSistemaId } from '@cbh/shared';
+import { chaveFotoSistema, formatLitros, parseDecimalBR, parseInteiro, validarVolumes, type CampoSistemaId } from '@cbh/shared';
 import { api, ApiError, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { comprimirFoto } from '../lib/foto';
 import type { ItemQuadro } from '../lib/tipos';
+import { FotoExtra, type FotosForm } from './CamposExtras';
 import { Campo, CampoRoleta, camposLeitura, leituraValida, leituraVazia, type EstadoLeitura } from './Campos';
 import { IcCamera, IcCheck } from './Icones';
 import { useToast } from './Toast';
@@ -29,6 +30,27 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
   const [erroGeral, setErroGeral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const inputFoto = useRef<HTMLInputElement>(null);
+  const [fotosSis, setFotosSis] = useState<FotosForm>({});
+  // valor preenchido agora em cada campo que pede foto de contraprova ("Exigir foto")
+  const preenchido: Partial<Record<CampoSistemaId, boolean>> = {
+    roleta: !leitura.naoLida && parseInteiro(leitura.valor) !== null,
+    arla: !!arla.trim() && parseDecimalBR(arla) !== null,
+    diesel: !!diesel.trim() && parseDecimalBR(diesel) !== null,
+    km: parseInteiro(km) !== null,
+  };
+  const pedeFoto = (id: CampoSistemaId) => id !== 'foto' && faltam.has(id) && !!cs[id].exigir_foto && !!preenchido[id];
+  const fotoSis = (id: CampoSistemaId) => {
+    if (!pedeFoto(id)) return null;
+    const k = chaveFotoSistema(id);
+    const erro = erros[`foto_${id}`];
+    return (
+      <div data-testid={`concluir-foto-sis-${id}`}>
+        <FotoExtra id={`concluir-${k}`} campo={k} rotulo="Foto para comprovar" blob={fotosSis[k] ?? null} atual={null} erro={!!erro}
+          set={(b) => { setFotosSis((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; }); setErros((x) => ({ ...x, [`foto_${id}`]: '' })); }} />
+        {erro && <p className="campo-erro" role="alert">{erro}</p>}
+      </div>
+    );
+  };
 
   const vol = validarVolumes({
     diesel: faltam.has('diesel') ? parseDecimalBR(diesel) : null,
@@ -62,6 +84,9 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
     }
     if (faltam.has('km') && parseInteiro(km) === null) e.km = `Informe ${cs.km.rotulo}.`;
     if (faltam.has('foto') && !foto) e.foto = `Tire a ${cs.foto.rotulo.toLowerCase()}.`;
+    for (const id of ['roleta', 'arla', 'diesel', 'km'] as const) {
+      if (pedeFoto(id) && !fotosSis[chaveFotoSistema(id)]) e[`foto_${id}`] = `${cs[id].rotulo}: tire a foto para comprovar.`;
+    }
     setErros(e);
     setErroGeral(null);
     if (Object.values(e).some(Boolean)) return;
@@ -76,6 +101,10 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
       if (l.confirma_leitura) fd.append('confirma_leitura', 'true');
     }
     if (faltam.has('foto') && foto) fd.append('foto', foto, 'odometro.jpg');
+    for (const id of ['roleta', 'arla', 'diesel', 'km'] as const) {
+      const k = chaveFotoSistema(id);
+      if (pedeFoto(id) && fotosSis[k]) fd.append(`foto_extra_${k}`, fotosSis[k], `${k}.jpg`);
+    }
     setEnviando(true);
     try {
       const r = await api<{ avisos?: string[] }>(`/api/abastecimentos/${item.abastecimento_id}/concluir`, { method: 'POST', body: fd });
@@ -104,6 +133,7 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
       {faltam.has('roleta') && (
         <CampoRoleta id="roleta-concluir" l={leitura} set={(l) => { setLeitura(l); setErros((x) => ({ ...x, roleta: '' })); }} anterior={item.ultima_roleta} anteriorData={item.ultima_roleta_data} erro={erros.roleta} />
       )}
+      {fotoSis('roleta')}
       {faltam.has('foto') && (
         <div>
           <span className="campo-label">{cs.foto.rotulo}</span>
@@ -124,16 +154,19 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
           <input id="arla-concluir" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.arla.exemplo || undefined} value={arla} onChange={(ev) => setArla(ev.target.value)} aria-invalid={!!erros.arla} data-testid="concluir-arla" />
         </Campo>
       )}
+      {fotoSis('arla')}
       {faltam.has('diesel') && (
         <Campo rotulo={cs.diesel.rotulo} htmlFor="diesel-concluir" erro={erros.diesel} dica={item.tanque_diesel_l ? `Capacidade do tanque: ${formatLitros(item.tanque_diesel_l)} L` : undefined}>
           <input id="diesel-concluir" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(ev) => setDiesel(ev.target.value)} aria-invalid={!!erros.diesel} data-testid="concluir-diesel" />
         </Campo>
       )}
+      {fotoSis('diesel')}
       {faltam.has('km') && (
         <Campo rotulo={cs.km.rotulo} htmlFor="km-concluir" erro={erros.km}>
           <input id="km-concluir" className="input input-grande" inputMode="numeric" autoComplete="off" placeholder={cs.km.exemplo || undefined} value={km} onChange={(ev) => setKm(ev.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="concluir-km" />
         </Campo>
       )}
+      {fotoSis('km')}
       {vol.avisos.length > 0 && !vol.erros.diesel && <p className="pill pill-warn !rounded-[var(--r-sm)] !py-2">{vol.avisos.join(' ')}</p>}
       {erroGeral && <p className="campo-erro" role="alert">{erroGeral}</p>}
       <div className="flex gap-2">

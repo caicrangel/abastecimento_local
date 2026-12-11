@@ -885,6 +885,54 @@ describe('campos extras com foto', () => {
   });
 });
 
+describe('foto de contraprova nos campos do sistema', () => {
+  it('"Exigir foto" na roleta e no diesel: cobra quando digitado, grava, sai no R2; diesel concluído depois também pede', async () => {
+    const cs = (await get('/api/configuracoes', admin)).json().config.campos_sistema;
+    const put = await app.inject({
+      method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin },
+      payload: { campos_sistema: { ...cs, roleta: { ...cs.roleta, exigir_foto: true }, diesel: { ...cs.diesel, exigir_foto: true, concluir_depois: true } } },
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    const [v1, v2] = await criarVeiculos(2);
+    await abrir();
+    const enviar = async (veiculo: string, campos: Record<string, unknown>, extras: Record<string, Buffer>) => {
+      const m = multipart({ veiculo_id: veiculo, arla_l: 0, ...campos }, await fotoJpeg(), extras);
+      return app.inject({ method: 'POST', url: '/api/abastecimentos', payload: m.payload, headers: { ...m.headers, cookie: marcos, 'idempotency-key': randomUUID() } });
+    };
+    const sem = await enviar(v1.id, { roleta: 10, diesel_l: 50 }, { foto_extra_sis_roleta: await fotoJpeg() });
+    expect(sem.statusCode).toBe(400);
+    expect(sem.json().campos).toEqual({ foto_diesel: 'Diesel (L): tire a foto para comprovar.' });
+    const ok = await enviar(v1.id, { roleta: 10, diesel_l: 50 }, { foto_extra_sis_roleta: await fotoJpeg(), foto_extra_sis_diesel: await fotoJpeg() });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().fotos_extras.sort()).toEqual(['sis_diesel', 'sis_roleta']);
+    const img = await app.inject({ method: 'GET', url: `/api/fotos/${ok.json().id}?campo=sis_roleta`, headers: { cookie: marcos } });
+    expect(img.statusCode).toBe(200);
+
+    // roleta "não consegui ler" e diesel para concluir depois: sem foto agora
+    const v2l = await enviar(v2.id, { roleta_nao_lida_motivo: 'Outro' }, {});
+    expect(v2l.statusCode, v2l.body).toBe(201);
+    expect(v2l.json().a_concluir).toEqual(['diesel']);
+    const concluir = async (extras: Record<string, Buffer>) => {
+      const m = multipart({ diesel_l: '40' }, undefined, extras);
+      return app.inject({ method: 'POST', url: `/api/abastecimentos/${v2l.json().id}/concluir`, payload: m.payload, headers: { ...m.headers, cookie: marcos } });
+    };
+    const c1 = await concluir({});
+    expect(c1.statusCode).toBe(400);
+    expect(c1.json().campos).toHaveProperty('foto_diesel');
+    const c2 = await concluir({ foto_extra_sis_diesel: await fotoJpeg() });
+    expect(c2.statusCode, c2.body).toBe(200);
+    expect(c2.json().fotos_extras).toEqual(['sis_diesel']);
+
+    // troca na correção
+    const m = multipart({}, await fotoJpeg());
+    const troca = await app.inject({ method: 'PUT', url: `/api/abastecimentos/${ok.json().id}/foto?campo=sis_roleta`, payload: m.payload, headers: { ...m.headers, cookie: marcos } });
+    expect(troca.statusCode, troca.body).toBe(200);
+
+    const r2 = (await get('/api/relatorios/R2?formato=json', admin)).json();
+    expect(r2.colunas.map((c: { campo: string }) => c.campo)).toEqual(expect.arrayContaining(['foto_sis_roleta', 'foto_sis_diesel']));
+  });
+});
+
 describe('logo do sistema', () => {
   it('envia, serve com cache, vale ao salvar a aparência e some ao restaurar', async () => {
     const dados = `data:image/jpeg;base64,${(await fotoJpeg()).toString('base64')}`;

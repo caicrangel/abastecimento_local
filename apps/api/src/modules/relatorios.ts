@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import {
   pedeFotoExtra,
+  CAMPOS_SISTEMA,
+  chaveFotoSistema,
   ROTULO_PERFIL,
   RE_DATA_OU_DATAHORA,
   formatFiltroBR,
@@ -162,6 +164,7 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
     where: { OR: lista.map((a) => ({ movimento_id: a.movimento_id, veiculo_id: a.veiculo_id })) },
   });
   const mvMap = new Map(mvs.map((m) => [`${m.movimento_id}|${m.veiculo_id}`, m]));
+  const sisComFoto = CAMPOS_SISTEMA.filter((id) => id !== 'foto' && cfg.campos_sistema[id].exigir_foto);
   const linhas = lista.map((a) => {
     const mv = mvMap.get(`${a.movimento_id}|${a.veiculo_id}`);
     return {
@@ -191,6 +194,14 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
           return [`extra_foto_${c.id}`, f && f.path !== 'REMOVIDA' ? `${base}/api/fotos/${a.id}?campo=${c.id}` : null];
         }),
       ),
+      // fotos de contraprova dos campos do sistema ("Exigir foto")
+      ...Object.fromEntries(
+        sisComFoto.map((id) => {
+          const k = chaveFotoSistema(id);
+          const f = lerFotosExtras(a.fotos_extras)[k];
+          return [`foto_${k}`, f && f.path !== 'REMOVIDA' ? `${base}/api/fotos/${a.id}?campo=${k}` : null];
+        }),
+      ),
     };
   });
   const tipos: Record<string, TipoCol> = {
@@ -203,6 +214,7 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
     titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.texto}`,
     colunas: [
       ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
+      ...sisComFoto.map((id) => ({ campo: `foto_${chaveFotoSistema(id)}`, titulo: `${cfg.campos_sistema[id].rotulo} (foto)`, tipo: 'link' as TipoCol })),
       ...cfg.campos_extras.flatMap((c) => [
         ...(c.tipo !== 'foto' ? [{ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol }] : []),
         ...(pedeFotoExtra(c) ? [{ campo: `extra_foto_${c.id}`, titulo: c.tipo === 'foto' ? c.rotulo : `${c.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),

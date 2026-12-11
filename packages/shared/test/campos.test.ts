@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alertasDoLancamento, camposDoVeiculo, configDoDia, validarExtras, validarFotosExtras, diaDaSemana, textoDias, CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
+  alertasDoLancamento, validarFotosSistema, idCampoExtra, camposDoVeiculo, configDoDia, validarExtras, validarFotosExtras, diaDaSemana, textoDias, CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
 } from '../src';
 
 const onibus = { tipo: 'ONIBUS', usa_roleta: true, usa_arla: true };
@@ -135,5 +135,19 @@ describe('exemplo (placeholder) dos campos', () => {
     expect(validarFotosExtras([agua, painel], 'ONIBUS', { agua: 'sim' }, nenhuma)).toHaveProperty('agua');
     expect(validarFotosExtras([agua, painel], 'ONIBUS', { agua: 'sim' }, () => true)).toEqual({});
     expect(validarExtras([painel], 'ONIBUS', {})).toEqual({ valores: {}, erros: {} });
+  });
+});
+
+describe('foto de contraprova nos campos do sistema', () => {
+  it('cobra só dos campos com "Exigir foto" que foram preenchidos', () => {
+    const cs = CAMPOS_SISTEMA_PADRAO;
+    const cfg = { campos_sistema: { ...cs, roleta: { ...cs.roleta, exigir_foto: true }, foto: { ...cs.foto, exigir_foto: true }, diesel: { ...cs.diesel, exigir_foto: true } } };
+    expect(validarFotosSistema(cfg, onibus, { roleta: 10, diesel_l: null }, () => false)).toEqual({ foto_roleta: 'Roleta: tire a foto para comprovar.' });
+    expect(validarFotosSistema(cfg, onibus, { roleta: 10, diesel_l: 5 }, (k) => k === 'sis_roleta')).toEqual({ foto_diesel: 'Diesel (L): tire a foto para comprovar.' });
+    expect(validarFotosSistema(cfg, maquina, { roleta: 10 }, () => false)).toEqual({});
+    expect(validarFotosSistema(cfg, onibus, { roleta: 10, diesel_l: 5 }, () => false, ['diesel'])).toEqual({ foto_diesel: 'Diesel (L): tire a foto para comprovar.' });
+  });
+  it('id de campo criado não usa o prefixo reservado "sis_"', () => {
+    expect(idCampoExtra('Sis roleta', [])).toBe('campo_sis_roleta');
   });
 });

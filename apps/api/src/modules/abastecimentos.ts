@@ -24,7 +24,7 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     let foto: { buffer: Buffer } | null = null;
     // fotos dos campos extras chegam como "foto_extra_<id do campo>"
     const fotosExtras: Record<string, Buffer> = {};
-    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 21 } })) {
+    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 25 } })) {
       if (parte.type === 'file') {
         const buf = await parte.toBuffer();
         if (parte.file.truncated) throw erro(413, 'FOTO_INVALIDA', 'Foto grande demais (máx. 8 MB).');
@@ -104,20 +104,23 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     if (!req.isMultipart()) throw erro(400, 'VALIDACAO', 'Envie como multipart/form-data.');
     const campos: Record<string, string> = {};
     let foto: { buffer: Buffer } | null = null;
-    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 1 } })) {
+    const fotosExtras: Record<string, Buffer> = {};
+    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 6 } })) {
       if (parte.type === 'file') {
         const buf = await parte.toBuffer();
         if (parte.file.truncated) throw erro(413, 'FOTO_INVALIDA', 'Foto grande demais (máx. 8 MB).');
         if (buf.length) {
           validarTipo(parte.mimetype, buf);
-          foto = { buffer: buf };
+          const extra = /^foto_extra_([a-z0-9_]{1,40})$/.exec(parte.fieldname);
+          if (extra) fotosExtras[extra[1]] = buf;
+          else foto = { buffer: buf };
         }
       } else {
         campos[parte.fieldname] = String(parte.value ?? '');
       }
     }
     const d = abastecimentoConcluirSchema.parse(campos);
-    const r = await concluir(req.params.id, u, d, foto);
+    const r = await concluir(req.params.id, u, d, foto, fotosExtras);
     return { ...(await serializarAbastecimento(r.id)), avisos: r.avisos };
   });
 

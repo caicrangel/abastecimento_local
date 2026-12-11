@@ -44,3 +44,38 @@ test('campo com "Exigir foto": pede a foto no lançamento e mostra no detalhe', 
     await admin.context().close();
   }
 });
+
+/** Campo do sistema (roleta) com "Exigir foto": ao digitar a leitura, pede a foto de contraprova. */
+test('roleta com "Exigir foto": pede a foto ao digitar a leitura', async ({ page, browser }) => {
+  const admin = await novaSessao(browser, 'admin', 'admin123', { viewport: { width: 1280, height: 900 } });
+  try {
+    await admin.goto('/configuracoes/lancamento');
+    await admin.getByTestId('editar-campo-roleta').click();
+    await admin.getByTestId('cfg-sis-exigir-foto').check();
+    await admin.getByTestId('fechar-campo').click();
+    await expect(admin.getByTestId('linha-campo-roleta')).toContainText('Número inteiro + foto');
+    await admin.getByTestId('salvar-config').click();
+    await expect(admin.getByTestId('salvar-config')).toBeDisabled();
+
+    await entrar(page, 'marcos');
+    await garantirMovimento(page);
+    const [v] = await pendentes(page, 1);
+    await page.goto(`/lancar?veiculo=${v.veiculo_id}`);
+    await preencherESalvar(page, v);
+    await expect(page.getByTestId('foto-sis-roleta')).toContainText('tire a foto para comprovar');
+    await page.getByTestId('foto-extra-sis_roleta').setInputFiles({ name: 'roleta.jpg', mimeType: 'image/jpeg', buffer: FOTO });
+    await page.getByTestId('btn-salvar').click();
+    const confirmar = page.getByTestId('btn-confirmar');
+    if (await confirmar.isVisible().catch(() => false)) await confirmar.click();
+    await expect(page.getByTestId('toast').last()).toContainText('concluído');
+
+    await page.goto('/');
+    await celula(page, v.numero_ordem).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await celula(page, v.numero_ordem).click();
+    await page.getByTestId('btn-ver-lancamento').click();
+    await expect(page.getByTestId('ver-foto-extra-sis_roleta')).toBeVisible();
+  } finally {
+    await admin.request.post('/api/configuracoes/restaurar', { data: { chaves: ['campos_sistema'] } });
+    await admin.context().close();
+  }
+});

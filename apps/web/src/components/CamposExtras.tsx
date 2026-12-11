@@ -117,7 +117,7 @@ export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, pr
 }
 
 /** Botão de foto de um campo extra, com prévia (comprime no aparelho como a foto do odômetro). */
-function FotoExtra({ id, campo, rotulo, blob, atual, erro, set }: { id: string; campo: string; rotulo: string | null; blob: Blob | null; atual: string | null; erro: boolean; set: (b: Blob | null) => void }) {
+export function FotoExtra({ id, campo, rotulo, blob, atual, erro, set }: { id: string; campo: string; rotulo: string | null; blob: Blob | null; atual: string | null; erro: boolean; set: (b: Blob | null) => void }) {
   const { config } = useApp();
   const [processando, setProcessando] = useState(false);
   const [falhou, setFalhou] = useState(false);
@@ -156,6 +156,7 @@ function FotoExtra({ id, campo, rotulo, blob, atual, erro, set }: { id: string; 
 /** Exibição (detalhe/confirmar): só o que tem valor; campos que não existem mais aparecem pelo id. Fotos: miniatura (detalhe) ou "OK" (confirmar). */
 export function InfoExtras({ campos, valores, fotos, urlFoto }: { campos: CampoExtra[]; valores: ValoresExtras | undefined | null; fotos?: string[]; urlFoto?: (id: string) => string }) {
   const ents = Object.entries(valores ?? {}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
+  const { config } = useApp();
   const porId = new Map(campos.map((c) => [c.id, c]));
   if (!ents.length && !fotos?.length) return null;
   return (
@@ -166,7 +167,9 @@ export function InfoExtras({ campos, valores, fotos, urlFoto }: { campos: CampoE
       })}
       {fotos?.map((k) => {
         const c = porId.get(k);
-        const rot = c?.tipo === 'foto' ? c.rotulo : `${c?.rotulo ?? k} (foto)`;
+        // fotos de contraprova dos campos do sistema chegam como "sis_<campo>"
+        const sis = k.startsWith('sis_') ? config.campos_sistema[k.slice(4) as keyof typeof config.campos_sistema] : undefined;
+        const rot = sis ? `${sis.rotulo} (foto)` : c?.tipo === 'foto' ? c.rotulo : `${c?.rotulo ?? k} (foto)`;
         return (
           <Info key={`f-${k}`} rotulo={rot}>
             {urlFoto ? (

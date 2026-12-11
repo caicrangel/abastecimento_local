@@ -61,8 +61,10 @@ export function idCampoExtra(rotulo: string, existentes: string[]) {
       .replace(/[^a-z0-9]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 32) || 'campo';
-  let id = base;
-  for (let i = 2; existentes.includes(id); i++) id = `${base}_${i}`;
+  // "sis_" é reservado às fotos de contraprova dos campos do sistema
+  let id = base.startsWith('sis_') ? `campo_${base}`.slice(0, 36) : base;
+  const raiz = id;
+  for (let i = 2; existentes.includes(id); i++) id = `${raiz}_${i}`;
   return id;
 }
 

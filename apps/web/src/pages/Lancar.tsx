@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { alertasDoLancamento, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { alertasDoLancamento, chaveFotoSistema, pedeFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -10,7 +10,7 @@ import { enviarLancamento, fila } from '../lib/fila';
 import { uuid } from '../lib/uuid';
 import type { VeiculoPendente } from '../lib/tipos';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from '../components/Campos';
-import { CamposExtras, checarExtrasForm, extrasVazios, InfoExtras, type EstadoExtras, type FotosForm } from '../components/CamposExtras';
+import { CamposExtras, FotoExtra, checarExtrasForm, extrasVazios, InfoExtras, type EstadoExtras, type FotosForm } from '../components/CamposExtras';
 import { IcAlerta, IcCamera, IcSemRede, IcX } from '../components/Icones';
 import { Progresso } from '../components/Progresso';
 import { Sheet } from '../components/Sheet';
@@ -166,6 +166,37 @@ export function Lancar() {
       })
     : null;
 
+  // valores digitados nos campos do sistema (para cobrar a foto de contraprova só do que foi preenchido)
+  const valoresSis = {
+    roleta: veiculo?.usa_roleta && !leitura.naoLida ? parseInteiro(leitura.valor) : null,
+    arla_l: veiculo?.usa_arla && arla.trim() ? parseDecimalBR(arla) : null,
+    diesel_l: usaDiesel && diesel.trim() ? parseDecimalBR(diesel) : null,
+    odometro_km: km ? parseInteiro(km) : null,
+  };
+  const preenchidoSis: Record<CampoSistemaId, boolean> = {
+    roleta: valoresSis.roleta !== null, foto: false, arla: valoresSis.arla_l !== null, diesel: valoresSis.diesel_l !== null, km: valoresSis.odometro_km !== null,
+  };
+  /** Foto de contraprova de um campo do sistema: aparece quando o valor é preenchido. */
+  const fotoSis = (id: CampoSistemaId) => {
+    if (!veiculo || !pedeFotoSistema(cfgDia, id, veiculo) || !preenchidoSis[id]) return null;
+    const k = chaveFotoSistema(id);
+    const erro = erros[`foto_${id}`];
+    return (
+      <div className="mt-3" data-testid={`foto-sis-${id}`}>
+        <FotoExtra
+          id={`foto-${k}`}
+          campo={k}
+          rotulo="Foto para comprovar"
+          blob={fotosExtras[k] ?? null}
+          atual={null}
+          erro={!!erro}
+          set={(b) => { setFotosExtras((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; }); setErros((e) => ({ ...e, [`foto_${id}`]: '' })); }}
+        />
+        {erro && <p className="campo-erro" role="alert">{erro}</p>}
+      </div>
+    );
+  };
+
   const validar = () => {
     if (!veiculo) return { veiculo: 'Escolha o veículo.' };
     const e: Record<string, string> = { ...(volumes?.erros ?? {}) };
@@ -180,6 +211,7 @@ export function Lancar() {
     }
     for (const [k, v] of Object.entries(checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).erros)) e[`extra_${k}`] = v;
     for (const [k, v] of Object.entries(validarFotosExtras(cfgDia.campos_extras, veiculo.tipo, extras, (id) => !!fotosExtras[id], diaMov))) e[`extra_${k}`] ||= v;
+    Object.assign(e, validarFotosSistema(cfgDia, veiculo, valoresSis, (k) => !!fotosExtras[k]));
     return e;
   };
 
@@ -214,6 +246,8 @@ export function Lancar() {
     const ex = checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores;
     // só as fotos dos campos que pedem foto hoje para este veículo
     const idsFoto = new Set(camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).filter(pedeFotoExtra).map((c) => c.id));
+    // e as de contraprova dos campos do sistema que foram preenchidos
+    for (const id of ['roleta', 'arla', 'diesel', 'km'] as const) if (pedeFotoSistema(cfgDia, id, veiculo) && preenchidoSis[id]) idsFoto.add(chaveFotoSistema(id));
     const fotosEnviar = Object.fromEntries(Object.entries(fotosExtras).filter(([k]) => idsFoto.has(k)));
     if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
@@ -324,6 +358,7 @@ export function Lancar() {
                   return veiculo.usa_roleta ? (
                     <section key={idCampo}>
                       <CampoRoleta id="roleta" noLancamento l={leitura} set={(l) => { setLeitura(l); setErros((e) => ({ ...e, roleta: '' })); }} anterior={veiculo.ultima_roleta} anteriorData={veiculo.ultima_roleta_data} erro={erros.roleta} autoFocus={!leitura.valor} />
+                      {fotoSis('roleta')}
                     </section>
                   ) : null;
                 case 'foto':
@@ -358,6 +393,7 @@ export function Lancar() {
                           </div>
                         </div>
                       </Campo>
+                      {fotoSis('arla')}
                     </section>
                   ) : null;
                 case 'diesel':
@@ -367,6 +403,7 @@ export function Lancar() {
                         <input id="diesel" className="input input-grande" inputMode="decimal" autoComplete="off" placeholder={cs.diesel.exemplo || undefined} value={diesel} onChange={(e) => setDiesel(e.target.value)} aria-invalid={!!erros.diesel} data-testid="campo-diesel" />
                       </Campo>
                       {volumes && !volumes.erros.diesel && volumes.avisos.length > 0 && <p className="pill pill-warn mt-2 !rounded-[var(--r-sm)] !py-2"><IcAlerta tamanho={16} /> {volumes.avisos.join(' ')}</p>}
+                      {fotoSis('diesel')}
                     </section>
                   ) : null;
                 case 'km':
@@ -375,6 +412,7 @@ export function Lancar() {
                       <Campo rotulo={cs.km.rotulo + sufixoCampo(cs.km)} htmlFor="km" erro={erros.km} dica={cs.km.dica || undefined}>
                         <input id="km" className="input input-grande" inputMode="numeric" autoComplete="off" placeholder={cs.km.exemplo || undefined} value={km} onChange={(e) => setKm(e.target.value.replace(/\D/g, ''))} aria-invalid={!!erros.km} data-testid="campo-km" />
                       </Campo>
+                      {fotoSis('km')}
                     </section>
                   ) : null;
                 default:
@@ -406,7 +444,7 @@ export function Lancar() {
             {usaDiesel && <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))}</span></Info>}
             {pedeCampo(cfgDia, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
             {pedeCampo(cfgDia, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
-            <InfoExtras campos={cfgDia.campos_extras} valores={checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores} fotos={Object.keys(fotosExtras)} />
+            <InfoExtras campos={cfgDia.campos_extras} valores={checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores} fotos={Object.keys(fotosExtras).filter((k) => !k.startsWith('sis_') || preenchidoSis[k.slice(4) as CampoSistemaId])} />
           </dl>
           {fotoUrl && <img src={fotoUrl} alt="" className="w-full max-h-48 object-contain rounded-[var(--r-sm)] bg-surface-2 mb-4" />}
           {erroGeral && <p className="campo-erro mb-3" role="alert">{erroGeral}</p>}
