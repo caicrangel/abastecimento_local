@@ -8,6 +8,7 @@ import { auditar } from '../lib/auditoria';
 import { invalidarConfig, obterConfig, padraoConfig } from '../lib/config';
 import { erro, isUniqueViolation } from '../lib/erros';
 import { usuarioDe } from '../plugins/auth';
+import { colunasDinamicasR2 } from './relatorios';
 
 const LOGO = '_logo:';
 const LOGO_MAX_BYTES = 600 * 1024;
@@ -68,7 +69,7 @@ export async function configuracoesRotas(app: FastifyInstance) {
   app.get('/api/configuracoes', admin, async () => {
     const c = await obterConfig();
     const salvas = await prisma.configuracoes.findMany({ select: { chave: true, atualizado_em: true } });
-    return { config: c, padrao: padraoConfig(), colunas_r2: COLUNAS_R2, personalizadas: salvas.map((s) => s.chave).filter((k) => !k.startsWith('_')) };
+    return { config: c, padrao: padraoConfig(), colunas_r2: [...COLUNAS_R2, ...colunasDinamicasR2(c).map(({ campo, titulo }) => ({ campo, titulo }))], personalizadas: salvas.map((s) => s.chave).filter((k) => !k.startsWith('_')) };
   });
 
   app.put('/api/configuracoes', admin, async (req) => {

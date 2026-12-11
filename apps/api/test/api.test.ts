@@ -930,6 +930,23 @@ describe('foto de contraprova nos campos do sistema', () => {
 
     const r2 = (await get('/api/relatorios/R2?formato=json', admin)).json();
     expect(r2.colunas.map((c: { campo: string }) => c.campo)).toEqual(expect.arrayContaining(['foto_sis_roleta', 'foto_sis_diesel']));
+    expect(r2.linhas.find((l: { foto_sis_roleta: string | null }) => l.foto_sis_roleta)?.foto_sis_roleta).toContain('?campo=sis_roleta');
+    // layout "planilha": a foto fica onde o admin colocou; as outras entram no fim
+    const cfgResp = (await get('/api/configuracoes', admin)).json();
+    expect(cfgResp.colunas_r2.map((c: { campo: string }) => c.campo)).toEqual(expect.arrayContaining(['foto_sis_roleta', 'foto_sis_diesel']));
+    const lay = await app.inject({
+      method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin },
+      payload: { r2_layout_planilha: [{ campo: 'numero_ordem', titulo: 'Carro' }, { campo: 'foto_sis_roleta', titulo: 'Foto catraca' }, { campo: 'roleta', titulo: 'Catraca' }] },
+    });
+    expect(lay.statusCode, lay.body).toBe(200);
+    const pl = (await get('/api/relatorios/R2?formato=json&layout=planilha', admin)).json();
+    expect(pl.colunas.map((c: { titulo: string }) => c.titulo).slice(0, 4)).toEqual(['Carro', 'Foto catraca', 'Catraca', 'Diesel (L) (foto)']);
+    expect(pl.colunas[1].tipo).toBe('link');
+    // R8 (Roleta / SBE): link da foto da roleta
+    const r8 = (await get('/api/relatorios/R8?formato=json', admin)).json();
+    expect(r8.colunas.map((c: { campo: string }) => c.campo)).toContain('foto_roleta');
+    expect(r8.linhas.some((l: { foto_roleta: string | null }) => l.foto_roleta?.includes('?campo=sis_roleta'))).toBe(true);
+    await post('/api/configuracoes/restaurar', admin, { chaves: ['r2_layout_planilha', 'campos_sistema'] });
   });
 });
 

@@ -481,7 +481,7 @@ function SecRelatorios({ c, set, colunas }: { c: Config; set: Setter; colunas: {
   const mover = (i: number, d: -1 | 1) => { const a = [...cols]; [a[i], a[i + d]] = [a[i + d], a[i]]; atual(a); };
   const padrao = (campo: string) => colunas.find((x) => x.campo === campo)?.titulo ?? campo;
   return (
-    <Grupo titulo="R2 — layout ‘planilha’" dica="Colunas, nomes e ordem da exportação R2 no formato da planilha antiga (Excel/CSV, opção ‘Layout: planilha’).">
+    <Grupo titulo="R2 — layout ‘planilha’" dica="Colunas, nomes e ordem da exportação R2 no formato da planilha antiga (Excel/CSV, opção ‘Layout: planilha’). Fotos de contraprova e campos criados que não estiverem na lista entram sozinhos no fim; inclua aqui para escolher a posição e o nome.">
       <div className="flex flex-col gap-2" data-testid="colunas-r2">
         {cols.map((k, i) => (
           <div key={k.campo} className="flex items-center gap-1 border border-line rounded-[var(--r-sm)] pl-3 pr-1 py-1">

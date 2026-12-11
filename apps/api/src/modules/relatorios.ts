@@ -13,6 +13,7 @@ import {
   temHora,
   formatarExtra,
   type ValorExtra,
+  type Config,
   dataLocalISO,
   diasSemAbastecer,
   FLAG_LABEL,
@@ -70,6 +71,21 @@ export const RELATORIOS: Record<string, string> = {
   R7: 'Inconsistências',
   R8: 'Roleta / SBE',
 };
+
+/** Colunas do R2 que vêm da configuração: fotos de contraprova dos campos do sistema e campos criados (valor e foto). */
+export function colunasDinamicasR2(cfg: Config): { campo: string; titulo: string; tipo: TipoCol }[] {
+  return [
+    ...CAMPOS_SISTEMA.filter((id) => id !== 'foto' && cfg.campos_sistema[id].exigir_foto).map((id) => ({
+      campo: `foto_${chaveFotoSistema(id)}`,
+      titulo: `${cfg.campos_sistema[id].rotulo} (foto)`,
+      tipo: 'link' as TipoCol,
+    })),
+    ...cfg.campos_extras.flatMap((c) => [
+      ...(c.tipo !== 'foto' ? [{ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol }] : []),
+      ...(pedeFotoExtra(c) ? [{ campo: `extra_foto_${c.id}`, titulo: c.tipo === 'foto' ? c.rotulo : `${c.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),
+    ]),
+  ];
+}
 
 const flagTxt = (fs: string[]) => fs.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ');
 
@@ -208,17 +224,18 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
     data_referencia: 'data', hora: 'hora', data_hora: 'datahora', roleta: 'inteiro', roleta_anterior: 'inteiro', passageiros: 'inteiro',
     movimentos_acumulados: 'inteiro', arla_l: 'decimal', diesel_l: 'decimal', odometro_km: 'inteiro', foto: 'link',
   };
-  const cols = f.layout === 'planilha' ? cfg.r2_layout_planilha : COLUNAS_R2.slice(0, 13);
+  // colunas que dependem da configuração (fotos de contraprova e campos criados): no layout "planilha" ficam
+  // onde o admin colocou; as que não estão no layout entram no fim (foto nova aparece sem precisar mexer no layout)
+  const din = colunasDinamicasR2(cfg);
+  const porCampo = new Map(din.map((c) => [c.campo, c]));
+  const fixas = new Set(COLUNAS_R2.map((c) => c.campo));
+  const cols = (f.layout === 'planilha' ? cfg.r2_layout_planilha : COLUNAS_R2.slice(0, 13)).filter((c) => fixas.has(c.campo) || porCampo.has(c.campo));
   return {
     codigo: 'R2',
     titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.texto}`,
     colunas: [
-      ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
-      ...sisComFoto.map((id) => ({ campo: `foto_${chaveFotoSistema(id)}`, titulo: `${cfg.campos_sistema[id].rotulo} (foto)`, tipo: 'link' as TipoCol })),
-      ...cfg.campos_extras.flatMap((c) => [
-        ...(c.tipo !== 'foto' ? [{ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol }] : []),
-        ...(pedeFotoExtra(c) ? [{ campo: `extra_foto_${c.id}`, titulo: c.tipo === 'foto' ? c.rotulo : `${c.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),
-      ]),
+      ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: porCampo.get(c.campo)?.tipo ?? tipos[c.campo] ?? 'texto' })),
+      ...din.filter((d) => !cols.some((c) => c.campo === d.campo)),
     ],
     linhas,
   };
@@ -451,12 +468,27 @@ async function r7(f: Filtros): Promise<Relatorio> {
   };
 }
 
-async function r8(f: Filtros): Promise<Relatorio> {
+async function r8(f: Filtros, base: string): Promise<Relatorio> {
   const p = await periodo(f);
+  const cfg = await obterConfig();
   const mvs = await prisma.movimento_veiculos.findMany({
     where: { movimento: p.where, veiculo: { usa_roleta: true, ...filtroVeiculo(f) }, situacao: { not: 'PENDENTE' } },
     include: { veiculo: true, movimento: { select: { data_referencia: true } } },
   });
+  // foto de contraprova da roleta ("Exigir foto"): link do lançamento do veículo no movimento
+  const comFoto = !!cfg.campos_sistema.roleta.exigir_foto;
+  const chave = chaveFotoSistema('roleta');
+  const fotoRoleta = new Map<string, string>();
+  if (comFoto && mvs.length) {
+    const abs = await prisma.abastecimentos.findMany({
+      where: { OR: mvs.map((m) => ({ movimento_id: m.movimento_id, veiculo_id: m.veiculo_id })) },
+      select: { id: true, movimento_id: true, veiculo_id: true, fotos_extras: true },
+    });
+    for (const a of abs) {
+      const fo = lerFotosExtras(a.fotos_extras)[chave];
+      if (fo && fo.path !== 'REMOVIDA') fotoRoleta.set(`${a.movimento_id}|${a.veiculo_id}`, `${base}/api/fotos/${a.id}?campo=${chave}`);
+    }
+  }
   const linhas = mvs
     .map((m) => ({
       numero_ordem: m.veiculo.numero_ordem,
@@ -467,6 +499,7 @@ async function r8(f: Filtros): Promise<Relatorio> {
       acumulado: m.movimentos_acumulados && m.movimentos_acumulados > 1 ? `Sim (${m.movimentos_acumulados} mov.)` : '',
       situacao: m.roleta === null ? `Não lida: ${m.roleta_nao_lida_motivo ?? ''}` : m.situacao === 'ABASTECIDO' ? 'Abastecido' : 'Não abastecido',
       flags: flagTxt(m.roleta_flags.filter((x) => x !== 'ROLETA_NAO_LIDA')),
+      foto_roleta: fotoRoleta.get(`${m.movimento_id}|${m.veiculo_id}`) ?? null,
     }))
     .sort((a, b) => a.numero_ordem.localeCompare(b.numero_ordem, 'pt-BR', { numeric: true }) || a.data.localeCompare(b.data));
   return {
@@ -481,6 +514,7 @@ async function r8(f: Filtros): Promise<Relatorio> {
       { campo: 'acumulado', titulo: 'Δ acumulado', tipo: 'texto' },
       { campo: 'situacao', titulo: 'Situação', tipo: 'texto' },
       { campo: 'flags', titulo: 'Observações', tipo: 'texto' },
+      ...(comFoto ? [{ campo: 'foto_roleta', titulo: `${cfg.campos_sistema.roleta.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),
     ],
     linhas,
   };
@@ -579,7 +613,7 @@ export async function gerarRelatorio(codigo: string, f: Filtros, base: string): 
     case 'R5': return r5(f);
     case 'R6': return r6(f);
     case 'R7': return r7(f);
-    case 'R8': return r8(f);
+    case 'R8': return r8(f, base);
     default: throw erro(404, 'NAO_ENCONTRADO', 'Relatório não encontrado.');
   }
 }
