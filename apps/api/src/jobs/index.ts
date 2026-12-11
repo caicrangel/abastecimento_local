@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { prisma } from '../db';
 import { obterConfig } from '../lib/config';
-import { apagarFoto } from '../lib/fotos';
+import { apagarFoto, caminhosFotosExtras, lerFotosExtras } from '../lib/fotos';
 
 /** Retenção das fotos (RN-08): apaga arquivos antigos e mantém os dados do lançamento. */
 export async function jobRetencaoFotos(log: FastifyBaseLogger) {
@@ -16,8 +16,26 @@ export async function jobRetencaoFotos(log: FastifyBaseLogger) {
     await apagarFoto(a.foto_path);
     await prisma.abastecimentos.update({ where: { id: a.id }, data: { foto_path: 'REMOVIDA' } });
   }
-  if (antigas.length) log.warn({ quantidade: antigas.length }, 'fotos removidas pela retenção');
-  return antigas.length;
+  // fotos dos campos extras (ex.: "Água conferida?" com foto)
+  const comExtras = await prisma.abastecimentos.findMany({
+    where: { registrado_em: { lt: limite }, NOT: { fotos_extras: { equals: {} } } },
+    select: { id: true, fotos_extras: true },
+    take: 2000,
+  });
+  let extras = 0;
+  for (const a of comExtras) {
+    const f = lerFotosExtras(a.fotos_extras);
+    const vivos = caminhosFotosExtras(f);
+    if (!vivos.length) continue;
+    for (const c of vivos) await apagarFoto(c);
+    extras += vivos.length;
+    await prisma.abastecimentos.update({
+      where: { id: a.id },
+      data: { fotos_extras: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, { ...v, path: 'REMOVIDA' }])) },
+    });
+  }
+  if (antigas.length || extras) log.warn({ quantidade: antigas.length, extras }, 'fotos removidas pela retenção');
+  return antigas.length + extras;
 }
 
 export function iniciarJobs(log: FastifyBaseLogger) {

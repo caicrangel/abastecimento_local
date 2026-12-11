@@ -60,7 +60,7 @@ export async function fotoJpeg() {
   return fotoCache;
 }
 
-export function multipart(campos: Record<string, string | number | boolean>, foto?: Buffer) {
+export function multipart(campos: Record<string, string | number | boolean>, foto?: Buffer, outras: Record<string, Buffer> = {}) {
   const b = '----cbh' + randomUUID();
   const partes: Buffer[] = [];
   for (const [k, v] of Object.entries(campos)) {
@@ -69,6 +69,10 @@ export function multipart(campos: Record<string, string | number | boolean>, fot
   if (foto) {
     partes.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="foto"; filename="odometro.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`));
     partes.push(foto, Buffer.from('\r\n'));
+  }
+  for (const [nome, buf] of Object.entries(outras)) {
+    partes.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="${nome}"; filename="${nome}.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`));
+    partes.push(buf, Buffer.from('\r\n'));
   }
   partes.push(Buffer.from(`--${b}--\r\n`));
   return { payload: Buffer.concat(partes), headers: { 'content-type': `multipart/form-data; boundary=${b}` } };

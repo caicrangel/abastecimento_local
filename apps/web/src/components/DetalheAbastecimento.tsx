@@ -8,7 +8,7 @@ import type { Abastecimento } from '../lib/tipos';
 import { Flags } from './AcoesVeiculo';
 import { comprimirFoto } from '../lib/foto';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraVazia, type EstadoLeitura } from './Campos';
-import { CamposExtras, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras } from './CamposExtras';
+import { CamposExtras, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras, type FotosForm } from './CamposExtras';
 import { IcCadeado, IcCamera, IcLapis, IcLixo } from './Icones';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
@@ -62,7 +62,7 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
               <Info rotulo="Abastecedor">{a.abastecedor}</Info>
               <Info rotulo="Registrado">{formatDataHoraBR(a.registrado_em)}</Info>
               {a.odometro_km !== null && <Info rotulo={cs.km.rotulo}>{formatInteiro(a.odometro_km)}</Info>}
-              <InfoExtras campos={config.campos_extras} valores={a.extras} />
+              <InfoExtras campos={config.campos_extras} valores={a.extras} fotos={a.fotos_extras} urlFoto={(k) => `/api/fotos/${a.id}?campo=${k}`} />
             </dl>
             {!!a.flags.length && <Flags flags={a.flags} />}
             {a.justificativa && <p className="text-sm">Justificativa: <i>{a.justificativa}</i></p>}
@@ -111,6 +111,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   const { admin, config } = useApp();
   const [extras, setExtras] = useState<EstadoExtras>(() => extrasParaForm(a.extras));
   const [errosExtras, setErrosExtras] = useState<Record<string, string>>({});
+  const [fotosExtras, setFotosExtras] = useState<FotosForm>({});
   const [foto, setFoto] = useState<Blob | null>(null);
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [processando, setProcessando] = useState(false);
@@ -145,7 +146,13 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
       if (usaDiesel) corpo.diesel_l = diesel.trim() ? parseDecimalBR(diesel) : null;
       if (a.usa_arla) corpo.arla_l = parseDecimalBR(arla);
       if (a.usa_roleta) Object.assign(corpo, camposLeitura(leitura));
-      // a foto vai primeiro: se ela falhar, nada dos dados muda
+      // as fotos vão primeiro: se alguma falhar, nada dos dados muda
+      for (const [k, b] of Object.entries(fotosExtras)) {
+        const fd = new FormData();
+        if (just) fd.append('justificativa', just);
+        fd.append('foto', b, `${k}.jpg`);
+        await api(`/api/abastecimentos/${a.id}/foto?campo=${k}`, { method: 'PUT', body: fd });
+      }
       if (foto) {
         const fd = new FormData();
         if (just) fd.append('justificativa', just);
@@ -189,7 +196,18 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
         </div>
         {fotoUrl && <p className="campo-dica">A foto nova substitui a atual ao salvar.</p>}
       </div>
-      <CamposExtras campos={config.campos_extras} tipoVeiculo={a.tipo} diaSemana={diaDaSemana(a.data_referencia)} valores={extras} set={setExtras} erros={errosExtras} prefixo="c-extra" />
+      <CamposExtras
+        campos={config.campos_extras}
+        tipoVeiculo={a.tipo}
+        diaSemana={diaDaSemana(a.data_referencia)}
+        valores={extras}
+        set={setExtras}
+        erros={errosExtras}
+        prefixo="c-extra"
+        fotos={fotosExtras}
+        setFoto={(k, b) => setFotosExtras((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; })}
+        fotoAtual={(k) => (a.fotos_extras?.includes(k) ? `/api/fotos/${a.id}?campo=${k}&thumb=1` : null)}
+      />
       <Campo rotulo={admin ? 'Justificativa (obrigatória)' : 'Justificativa (opcional)'} htmlFor="c-just">
         <input id="c-just" className="input" value={just} onChange={(e) => setJust(e.target.value)} required={admin} minLength={admin ? 3 : 0} data-testid="corrigir-justificativa" />
       </Campo>

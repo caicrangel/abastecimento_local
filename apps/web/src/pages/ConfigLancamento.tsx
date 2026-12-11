@@ -7,7 +7,7 @@ import { Sheet } from '../components/Sheet';
 import { IcDescer, IcLapis, IcLixo, IcMais, IcSubir } from '../components/Icones';
 import { Grupo, Liga, Linha, ListaEditavel, Numero, Opcoes, type Setter } from './Configuracoes';
 
-const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '' });
+const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '', exigir_foto: false });
 
 type Linha =
   | { chave: string; sistema: true; id: CampoSistemaId; c: CampoSistema }
@@ -83,7 +83,7 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                 const ligado = l.c.ativo;
                 const valeTipo = vale(l.c.tipos_veiculo, filtro);
                 const apagado = !ligado || !valeTipo;
-                const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '');
+                const tipoDado = l.sistema ? CAMPO_SISTEMA_INFO[l.id].tipo : TIPO_CAMPO_EXTRA_LABEL[l.c.tipo] + (l.c.unidade ? ` (${l.c.unidade})` : '') + (l.c.tipo !== 'foto' && l.c.exigir_foto ? ' + foto' : '');
                 const depois = l.sistema && 'concluir_depois' in l.c && l.c.concluir_depois;
                 const preench = !l.c.obrigatorio ? 'Opcional' : depois ? 'Obrigatório, pode concluir depois' : l.sistema && l.id === 'roleta' ? 'Obrigatório (ou “não consegui ler”)' : 'Obrigatório';
                 const sufixoCadastro = l.sistema && (l.id === 'roleta' || l.id === 'arla') ? ' · conforme o cadastro do veículo' : '';
@@ -310,7 +310,7 @@ function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar:
           {c.opcoes.length < 2 && <p className="campo-erro">Inclua pelo menos 2 opções.</p>}
         </div>
       )}
-      {c.tipo !== 'sim_nao' && c.tipo !== 'opcoes' && (
+      {c.tipo !== 'sim_nao' && c.tipo !== 'opcoes' && c.tipo !== 'foto' && (
         <label className="filtro"><span>Exemplo dentro do campo (aparece apagado enquanto está vazio)</span>
           <input className="input" value={c.exemplo ?? ''} maxLength={30} placeholder={c.tipo === 'decimal' ? 'ex.: 0,0' : c.tipo === 'inteiro' ? 'ex.: 0' : 'ex.: Nível normal'} onChange={(e) => mudar({ exemplo: e.target.value })} data-testid="cfg-extra-exemplo" />
         </label>
@@ -324,6 +324,15 @@ function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar:
       <DiasEAlerta dias={c.dias_semana ?? []} alerta={c.alerta ?? ''} mudar={mudar} />
       <div className="grid gap-2 tab:grid-cols-2">
         <Liga rotulo="Obrigatório" valor={c.obrigatorio} aoMudar={(v) => mudar({ obrigatorio: v })} testid="cfg-extra-obrigatorio" />
+        {c.tipo !== 'foto' && (
+          <Liga
+            rotulo="Exigir foto"
+            dica={c.obrigatorio ? 'Além da resposta, pede uma foto para comprovar' : 'Quando o campo for respondido, pede uma foto para comprovar'}
+            valor={!!c.exigir_foto}
+            aoMudar={(v) => mudar({ exigir_foto: v })}
+            testid="cfg-extra-exigir-foto"
+          />
+        )}
         <Liga rotulo="Campo ligado" dica="Desligado, deixa de ser pedido" valor={c.ativo} aoMudar={(v) => mudar({ ativo: v })} testid="cfg-extra-ativo" />
       </div>
       <button type="button" className="btn btn-ghost text-bad self-start" onClick={aoExcluir} data-testid="excluir-campo"><IcLixo tamanho={18} /> Excluir campo</button>

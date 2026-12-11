@@ -20,7 +20,7 @@ import {
 import { prisma, type Tx } from '../db';
 import { env } from '../env';
 import { auditar } from '../lib/auditoria';
-import { apagarFoto } from '../lib/fotos';
+import { apagarFoto, caminhosFotosExtras } from '../lib/fotos';
 import { obterConfig } from '../lib/config';
 import { erro, isUniqueViolation } from '../lib/erros';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
@@ -359,10 +359,10 @@ export async function excluirMovimento(movimentoId: string, usuarioId: string, j
   const r = await prisma.$transaction(async (tx) => {
     const m = await tx.movimentos.findUnique({ where: { id: movimentoId } });
     if (!m) throw erro(404, 'NAO_ENCONTRADO', 'Movimento não encontrado.');
-    const lancs = await tx.abastecimentos.findMany({ where: { movimento_id: m.id }, select: { foto_path: true, diesel_l: true } });
+    const lancs = await tx.abastecimentos.findMany({ where: { movimento_id: m.id }, select: { foto_path: true, diesel_l: true, fotos_extras: true } });
     const linhas = await tx.movimento_veiculos.count({ where: { movimento_id: m.id } });
     const naoAbast = await tx.movimento_veiculos.count({ where: { movimento_id: m.id, situacao: 'NAO_ABASTECIDO' } });
-    fotos.push(...lancs.map((a) => a.foto_path));
+    fotos.push(...lancs.flatMap((a) => [a.foto_path, ...caminhosFotosExtras(a.fotos_extras)]));
     await tx.movimentos.delete({ where: { id: m.id } }); // cascata: movimento_veiculos e abastecimentos
     const dataIso = isoData(m.data_referencia)!;
     const recalculadas = await recalcularLeiturasApos(tx, dataIso, cfg.roleta_salto_max);

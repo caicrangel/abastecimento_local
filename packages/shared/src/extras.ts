@@ -6,7 +6,7 @@ import { parseDecimalBR, parseInteiro } from './numeros';
  * no formulário do abastecedor (sem mexer no código). Os valores ficam em abastecimentos.extras,
  * por id do campo — o id não muda quando se renomeia o rótulo.
  */
-export const TIPOS_CAMPO_EXTRA = ['inteiro', 'decimal', 'texto', 'sim_nao', 'opcoes'] as const;
+export const TIPOS_CAMPO_EXTRA = ['inteiro', 'decimal', 'texto', 'sim_nao', 'opcoes', 'foto'] as const;
 export type TipoCampoExtra = (typeof TIPOS_CAMPO_EXTRA)[number];
 export const TIPO_CAMPO_EXTRA_LABEL: Record<TipoCampoExtra, string> = {
   inteiro: 'Número inteiro',
@@ -14,6 +14,7 @@ export const TIPO_CAMPO_EXTRA_LABEL: Record<TipoCampoExtra, string> = {
   texto: 'Texto curto',
   sim_nao: 'Sim / Não',
   opcoes: 'Lista de opções',
+  foto: 'Só foto',
 };
 
 export const campoExtraSchema = z
@@ -36,6 +37,8 @@ export const campoExtraSchema = z
     dias_semana: z.array(z.number().int().min(0).max(6)).max(7).optional().default([]),
     /** Aviso mostrado ao abrir o lançamento do veículo nos dias em que o campo vale (vazio = sem aviso). */
     alerta: z.string().trim().max(300).optional().default(''),
+    /** Além da resposta, pede uma foto para comprovar (o tipo "Só foto" já é só a foto). */
+    exigir_foto: z.boolean().optional().default(false),
   })
   .refine((c) => c.tipo !== 'opcoes' || c.opcoes.length >= 2, { message: 'A lista precisa de pelo menos 2 opções', path: ['opcoes'] });
 export type CampoExtra = z.infer<typeof campoExtraSchema>;
@@ -93,6 +96,31 @@ export function camposDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, diaSe
   );
 }
 
+/** O campo pede foto (tipo "Só foto" ou "Exigir foto" ligado). */
+export function pedeFotoExtra(c: Pick<CampoExtra, 'tipo' | 'exigir_foto'>): boolean {
+  return c.tipo === 'foto' || !!c.exigir_foto;
+}
+
+/**
+ * Fotos dos campos extras: obrigatória quando o campo é obrigatório ou quando foi respondido
+ * (respondeu "Sim, conferi a água" → mostra a foto). Erros por id do campo.
+ */
+export function validarFotosExtras(
+  campos: CampoExtra[],
+  tipoVeiculo: string,
+  valores: Record<string, unknown>,
+  temFoto: (id: string) => boolean,
+  diaSemana?: number,
+): Record<string, string> {
+  const erros: Record<string, string> = {};
+  for (const c of camposDoVeiculo(campos, tipoVeiculo, diaSemana)) {
+    if (!pedeFotoExtra(c) || temFoto(c.id)) continue;
+    const respondido = c.tipo !== 'foto' && !vazio(valores[c.id]);
+    if (c.obrigatorio || respondido) erros[c.id] = c.tipo === 'foto' ? `Tire a foto: ${c.rotulo}.` : `${c.rotulo}: tire a foto para comprovar.`;
+  }
+  return erros;
+}
+
 const vazio = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 
 /**
@@ -104,6 +132,7 @@ export function validarExtras(campos: CampoExtra[], tipoVeiculo: string, entrada
   const erros: Record<string, string> = {};
   const e = entrada ?? {};
   for (const c of camposDoVeiculo(campos, tipoVeiculo, diaSemana)) {
+    if (c.tipo === 'foto') continue; // só a foto (vai à parte, em validarFotosExtras)
     const bruto = e[c.id];
     if (vazio(bruto)) {
       if (c.obrigatorio) erros[c.id] = `Informe ${c.rotulo}.`;

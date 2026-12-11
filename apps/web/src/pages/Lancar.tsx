@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { alertasDoLancamento, camposDoVeiculo, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { alertasDoLancamento, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -10,7 +10,7 @@ import { enviarLancamento, fila } from '../lib/fila';
 import { uuid } from '../lib/uuid';
 import type { VeiculoPendente } from '../lib/tipos';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from '../components/Campos';
-import { CamposExtras, checarExtrasForm, extrasVazios, InfoExtras, type EstadoExtras } from '../components/CamposExtras';
+import { CamposExtras, checarExtrasForm, extrasVazios, InfoExtras, type EstadoExtras, type FotosForm } from '../components/CamposExtras';
 import { IcAlerta, IcCamera, IcSemRede, IcX } from '../components/Icones';
 import { Progresso } from '../components/Progresso';
 import { Sheet } from '../components/Sheet';
@@ -54,6 +54,7 @@ export function Lancar() {
   const [diesel, setDiesel] = useState('');
   const [km, setKm] = useState('');
   const [extras, setExtras] = useState<EstadoExtras>(extrasVazios());
+  const [fotosExtras, setFotosExtras] = useState<FotosForm>({});
   /** veículo cujo aviso do dia (ex.: conferir a água no sábado) já recebeu OK */
   const [avisoOk, setAvisoOk] = useState<string | null>(null);
   const [erros, setErros] = useState<Record<string, string>>({});
@@ -80,6 +81,7 @@ export function Lancar() {
     setDiesel('');
     setKm('');
     setExtras(extrasVazios());
+    setFotosExtras({});
     setErros({});
     setErroGeral(null);
     setConfirmar(false);
@@ -177,6 +179,7 @@ export function Lancar() {
       else if (!km && csL.km.obrigatorio) e.km = `Informe ${cs.km.rotulo}.`;
     }
     for (const [k, v] of Object.entries(checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).erros)) e[`extra_${k}`] = v;
+    for (const [k, v] of Object.entries(validarFotosExtras(cfgDia.campos_extras, veiculo.tipo, extras, (id) => !!fotosExtras[id], diaMov))) e[`extra_${k}`] ||= v;
     return e;
   };
 
@@ -209,11 +212,14 @@ export function Lancar() {
     }
     if (pedeCampo(cfgDia, 'km', veiculo) && km) campos.odometro_km = km;
     const ex = checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores;
+    // só as fotos dos campos que pedem foto hoje para este veículo
+    const idsFoto = new Set(camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).filter(pedeFotoExtra).map((c) => c.id));
+    const fotosEnviar = Object.fromEntries(Object.entries(fotosExtras).filter(([k]) => idsFoto.has(k)));
     if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
     const id = veiculo.veiculo_id;
     try {
-      const r = await enviarLancamento(clientUuid.current, campos, foto);
+      const r = await enviarLancamento(clientUuid.current, campos, foto, fotosEnviar);
       enviadoAgora.current = id;
       const avisos = (r.avisos as string[] | undefined) ?? [];
       const faltam = ((r.a_concluir as string[] | undefined) ?? []).map((c) => cs[c as keyof typeof cs]?.rotulo ?? c);
@@ -226,7 +232,7 @@ export function Lancar() {
       if (err instanceof SemConexao) {
         if (config.fila_offline) {
           try {
-            await fila.adicionar({ client_uuid: clientUuid.current, usuario_id: usuario?.id, veiculo_id: id, numero_ordem: numero, campos, foto });
+            await fila.adicionar({ client_uuid: clientUuid.current, usuario_id: usuario?.id, veiculo_id: id, numero_ordem: numero, campos, foto, fotos_extras: fotosEnviar });
             enviadoAgora.current = id;
             toast(`Sem conexão: ${numero} guardado no aparelho e será enviado`, 'info');
             limpar();
@@ -300,7 +306,18 @@ export function Lancar() {
               if (!idCampo.startsWith(SIS)) {
                 const extra = camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).find((c) => c.id === idCampo);
                 if (!extra) return null;
-                return <CamposExtras key={idCampo} campos={[extra]} tipoVeiculo={veiculo.tipo} valores={extras} set={(v) => { setExtras(v); limparErroExtras(); }} erros={erros} />;
+                return (
+                  <CamposExtras
+                    key={idCampo}
+                    campos={[extra]}
+                    tipoVeiculo={veiculo.tipo}
+                    valores={extras}
+                    set={(v) => { setExtras(v); limparErroExtras(); }}
+                    erros={erros}
+                    fotos={fotosExtras}
+                    setFoto={(k, b) => { setFotosExtras((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; }); limparErroExtras(); }}
+                  />
+                );
               }
               switch (idCampo.slice(SIS.length)) {
                 case 'roleta':
@@ -389,7 +406,7 @@ export function Lancar() {
             {usaDiesel && <Info rotulo={cs.diesel.rotulo}><span className="num text-xl">{formatLitros(parseDecimalBR(diesel))}</span></Info>}
             {pedeCampo(cfgDia, 'foto', veiculo) && <Info rotulo={cs.foto.rotulo}>{foto ? 'OK' : '—'}</Info>}
             {pedeCampo(cfgDia, 'km', veiculo) && km && <Info rotulo={cs.km.rotulo}><span className="num text-xl">{formatInteiro(parseInteiro(km))}</span></Info>}
-            <InfoExtras campos={cfgDia.campos_extras} valores={checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores} />
+            <InfoExtras campos={cfgDia.campos_extras} valores={checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores} fotos={Object.keys(fotosExtras)} />
           </dl>
           {fotoUrl && <img src={fotoUrl} alt="" className="w-full max-h-48 object-contain rounded-[var(--r-sm)] bg-surface-2 mb-4" />}
           {erroGeral && <p className="campo-erro mb-3" role="alert">{erroGeral}</p>}

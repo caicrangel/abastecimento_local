@@ -57,3 +57,15 @@ export async function apagarFoto(rel: string) {
   await unlink(caminhoAbsoluto(rel)).catch(() => undefined);
   await unlink(caminhoAbsoluto(caminhoThumb(rel))).catch(() => undefined);
 }
+
+/** Fotos dos campos extras gravadas no lançamento: { id_do_campo: { path, bytes } }. */
+export type FotosExtras = Record<string, { path: string; bytes: number }>;
+
+export function lerFotosExtras(v: unknown): FotosExtras {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as FotosExtras) : {};
+}
+
+/** Caminhos que ainda estão no disco. */
+export function caminhosFotosExtras(v: unknown): string[] {
+  return Object.values(lerFotosExtras(v)).map((f) => f.path).filter((p) => p && p !== 'REMOVIDA');
+}

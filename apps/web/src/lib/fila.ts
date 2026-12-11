@@ -12,6 +12,8 @@ export interface ItemFila {
   numero_ordem: string;
   campos: Record<string, string>;
   foto: Blob | null;
+  /** fotos dos campos extras (ex.: reservatório de água), por id do campo */
+  fotos_extras?: Record<string, Blob>;
   criado_em: number;
   tentativas: number;
   proxima: number;
@@ -75,10 +77,11 @@ export const fila = {
   },
 };
 
-export async function enviarLancamento(clientUuid: string, campos: Record<string, string>, foto: Blob | null) {
+export async function enviarLancamento(clientUuid: string, campos: Record<string, string>, foto: Blob | null, fotosExtras: Record<string, Blob> = {}) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(campos)) fd.append(k, v);
   if (foto) fd.append('foto', foto, 'odometro.jpg');
+  for (const [id, b] of Object.entries(fotosExtras)) fd.append(`foto_extra_${id}`, b, `${id}.jpg`);
   return api<Record<string, unknown>>('/api/abastecimentos', { method: 'POST', body: fd, headers: { 'Idempotency-Key': clientUuid } });
 }
 
@@ -93,7 +96,7 @@ export async function processarFila(usuarioId: string, forcar = false, aoEnviar?
       if (item.status !== 'aguardando' || !doUsuario(item, usuarioId)) continue;
       if (!forcar && item.proxima > Date.now()) continue;
       try {
-        await enviarLancamento(item.client_uuid, item.campos, item.foto);
+        await enviarLancamento(item.client_uuid, item.campos, item.foto, item.fotos_extras);
         await fila.remover(item.client_uuid);
         aoEnviar?.(item);
       } catch (e) {

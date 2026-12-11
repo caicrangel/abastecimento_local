@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import {
+  pedeFotoExtra,
   ROTULO_PERFIL,
   RE_DATA_OU_DATAHORA,
   formatFiltroBR,
@@ -27,6 +28,7 @@ import { prisma } from '../db';
 import { env } from '../env';
 import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
+import { lerFotosExtras } from '../lib/fotos';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
 import { hojeLocal, ultimosAbastecimentos } from '../services/movimentos';
 
@@ -181,7 +183,14 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
       flags: flagTxt([...a.flags, ...(mv?.roleta_flags ?? [])]),
       foto: a.foto_path === 'REMOVIDA' ? null : `${base}/api/fotos/${a.id}`,
       // campos extras configurados pelo admin, uma coluna por campo
-      ...Object.fromEntries(cfg.campos_extras.map((c) => [`extra_${c.id}`, formatarExtra({ tipo: c.tipo, unidade: '' }, (a.extras as Record<string, ValorExtra> | null)?.[c.id])])),
+      ...Object.fromEntries(cfg.campos_extras.filter((c) => c.tipo !== 'foto').map((c) => [`extra_${c.id}`, formatarExtra({ tipo: c.tipo, unidade: '' }, (a.extras as Record<string, ValorExtra> | null)?.[c.id])])),
+      // fotos dos campos extras: link, como a do odômetro
+      ...Object.fromEntries(
+        cfg.campos_extras.filter(pedeFotoExtra).map((c) => {
+          const f = lerFotosExtras(a.fotos_extras)[c.id];
+          return [`extra_foto_${c.id}`, f && f.path !== 'REMOVIDA' ? `${base}/api/fotos/${a.id}?campo=${c.id}` : null];
+        }),
+      ),
     };
   });
   const tipos: Record<string, TipoCol> = {
@@ -194,7 +203,10 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
     titulo: `${RELATORIOS.R2}${f.layout === 'planilha' ? ' (layout da planilha)' : ''} — ${p.texto}`,
     colunas: [
       ...cols.map((c) => ({ campo: c.campo, titulo: c.titulo, tipo: tipos[c.campo] ?? 'texto' })),
-      ...cfg.campos_extras.map((c) => ({ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol })),
+      ...cfg.campos_extras.flatMap((c) => [
+        ...(c.tipo !== 'foto' ? [{ campo: `extra_${c.id}`, titulo: c.unidade ? `${c.rotulo} (${c.unidade})` : c.rotulo, tipo: 'texto' as TipoCol }] : []),
+        ...(pedeFotoExtra(c) ? [{ campo: `extra_foto_${c.id}`, titulo: c.tipo === 'foto' ? c.rotulo : `${c.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),
+      ]),
     ],
     linhas,
   };

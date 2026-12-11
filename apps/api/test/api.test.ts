@@ -840,6 +840,51 @@ describe('campos do sistema por dia da semana', () => {
   });
 });
 
+describe('campos extras com foto', () => {
+  it('"Exigir foto" e tipo "Só foto": recusa sem foto, grava, serve, sai no R2 e troca na correção', async () => {
+    const [v1, v2] = await criarVeiculos(2);
+    await abrir();
+    const campos = [
+      { id: 'agua', rotulo: 'Água conferida?', tipo: 'sim_nao', obrigatorio: true, ativo: true, tipos_veiculo: [], exigir_foto: true },
+      { id: 'painel', rotulo: 'Foto do painel', tipo: 'foto', obrigatorio: false, ativo: true, tipos_veiculo: [] },
+    ];
+    const put = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: campos } });
+    expect(put.statusCode, put.body).toBe(200);
+    const enviar = async (veiculo: string, extras: Record<string, Buffer>) => {
+      const m = multipart({ veiculo_id: veiculo, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'sim' }) }, await fotoJpeg(), extras);
+      return app.inject({ method: 'POST', url: '/api/abastecimentos', payload: m.payload, headers: { ...m.headers, cookie: marcos, 'idempotency-key': randomUUID() } });
+    };
+    const sem = await enviar(v1.id, {});
+    expect(sem.statusCode).toBe(400);
+    expect(sem.json().campos).toHaveProperty('extra_agua');
+    const ok = await enviar(v1.id, { foto_extra_agua: await fotoJpeg(), foto_extra_painel: await fotoJpeg(), foto_extra_inexistente: await fotoJpeg() });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().fotos_extras.sort()).toEqual(['agua', 'painel']);
+    expect(ok.json().extras).toEqual({ agua: true });
+    const id = ok.json().id;
+    const img = await app.inject({ method: 'GET', url: `/api/fotos/${id}?campo=agua`, headers: { cookie: marcos } });
+    expect(img.statusCode).toBe(200);
+    expect(img.headers['content-type']).toBe('image/jpeg');
+    expect((await app.inject({ method: 'GET', url: `/api/fotos/${id}?campo=nada`, headers: { cookie: marcos } })).statusCode).toBe(404);
+    // "Só foto" opcional: dá para lançar sem
+    expect((await enviar(v2.id, { foto_extra_agua: await fotoJpeg() })).statusCode).toBe(201);
+
+    // troca da foto do campo na correção
+    const antes = (await prisma.abastecimentos.findUniqueOrThrow({ where: { id } })).fotos_extras as Record<string, { path: string }>;
+    const m = multipart({}, await fotoJpeg());
+    const troca = await app.inject({ method: 'PUT', url: `/api/abastecimentos/${id}/foto?campo=agua`, payload: m.payload, headers: { ...m.headers, cookie: marcos } });
+    expect(troca.statusCode, troca.body).toBe(200);
+    const depois = (await prisma.abastecimentos.findUniqueOrThrow({ where: { id } })).fotos_extras as Record<string, { path: string }>;
+    expect(depois.agua.path).not.toBe(antes.agua.path);
+    expect(depois.painel.path).toBe(antes.painel.path);
+
+    const r2 = (await get('/api/relatorios/R2?formato=json', admin)).json();
+    const col = r2.colunas.map((c: { campo: string }) => c.campo);
+    expect(col).toEqual(expect.arrayContaining(['extra_agua', 'extra_foto_agua', 'extra_foto_painel']));
+    expect(col).not.toContain('extra_painel');
+  });
+});
+
 describe('logo do sistema', () => {
   it('envia, serve com cache, vale ao salvar a aparência e some ao restaurar', async () => {
     const dados = `data:image/jpeg;base64,${(await fotoJpeg()).toString('base64')}`;

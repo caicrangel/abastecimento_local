@@ -144,6 +144,8 @@ export interface Abastecimento {
   movimentos_acumulados: number | null;
   roleta_nao_lida_motivo: string | null;
   a_concluir?: string[];
+  /** campos extras com foto disponível */
+  fotos_extras?: string[];
   historico?: { acao: string; em: string; antes: Record<string, unknown> | null; depois: Record<string, unknown> | null; justificativa: string | null; usuario: string | null }[];
 }
 

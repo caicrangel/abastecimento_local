@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alertasDoLancamento, camposDoVeiculo, configDoDia, diaDaSemana, textoDias, CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
+  alertasDoLancamento, camposDoVeiculo, configDoDia, validarExtras, validarFotosExtras, diaDaSemana, textoDias, CAMPOS_SISTEMA_PADRAO, CONFIG_PADRAO, camposAConcluir, camposParaLancar, comCamposEfetivos, sufixoCampo, verificarFechamento, configSchema, exigeCampo, mesclarConfig, migrarCamposAntigos, ordemEfetiva, pedeCampo, validarVolumes,
 } from '../src';
 
 const onibus = { tipo: 'ONIBUS', usa_roleta: true, usa_arla: true };
@@ -124,5 +124,16 @@ describe('exemplo (placeholder) dos campos', () => {
     expect(alertasDoLancamento(cfg, onibus, 3)).toEqual([{ id: 'sis:arla', rotulo: 'ARLA (L)', texto: 'Complete o ARLA.' }]);
     expect(alertasDoLancamento(cfg, maquina, 3)).toEqual([]); // máquina não usa ARLA
     expect(alertasDoLancamento(cfg, onibus, 4)).toEqual([]);
+  });
+
+  it('foto nos campos extras: obrigatória se o campo é obrigatório ou foi respondido; "Só foto" não tem valor', () => {
+    const base = { ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '' };
+    const agua = { ...base, id: 'agua', rotulo: 'Água', tipo: 'sim_nao' as const, obrigatorio: false, exigir_foto: true };
+    const painel = { ...base, id: 'painel', rotulo: 'Painel', tipo: 'foto' as const, obrigatorio: true, exigir_foto: false };
+    const nenhuma = () => false;
+    expect(validarFotosExtras([agua, painel], 'ONIBUS', {}, nenhuma)).toEqual({ painel: 'Tire a foto: Painel.' });
+    expect(validarFotosExtras([agua, painel], 'ONIBUS', { agua: 'sim' }, nenhuma)).toHaveProperty('agua');
+    expect(validarFotosExtras([agua, painel], 'ONIBUS', { agua: 'sim' }, () => true)).toEqual({});
+    expect(validarExtras([painel], 'ONIBUS', {})).toEqual({ valores: {}, erros: {} });
   });
 });

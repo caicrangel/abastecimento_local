@@ -1,10 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, camposDoVeiculo, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
 import { AppError, erro, isUniqueViolation } from '../lib/erros';
-import { apagarFoto, salvarFoto } from '../lib/fotos';
+import { apagarFoto, lerFotosExtras, salvarFoto, type FotosExtras } from '../lib/fotos';
 import { isoData, num } from '../lib/util';
 import { aConcluirDe, doDia, exigirMovimentoAberto, fuso, noPlantaoAtual, processarLeitura, type DadosLeitura } from './movimentos';
 
@@ -54,6 +54,8 @@ export async function serializarAbastecimento(id: string) {
     diesel_l: num(a.diesel_l),
     odometro_km: a.odometro_km,
     tem_foto: a.foto_path !== 'REMOVIDA',
+    /** campos extras com foto ainda disponível */
+    fotos_extras: Object.entries(lerFotosExtras(a.fotos_extras)).filter(([, f]) => f.path !== 'REMOVIDA').map(([k]) => k),
     foto_bytes: a.foto_bytes,
     registrado_em: a.registrado_em,
     registrado_em_aparelho: a.registrado_em_aparelho,
@@ -82,7 +84,7 @@ async function mensagemJaLancado(movimentoId: string, veiculoId: string) {
 }
 
 /** RN-05..RN-08, RN-15: grava o lançamento. Idempotente pelo client_uuid. */
-export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { buffer: Buffer } | null) {
+export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { buffer: Buffer } | null, fotosExtras: Record<string, Buffer> = {}) {
   const existente = await prisma.abastecimentos.findUnique({ where: { client_uuid: e.client_uuid } });
   if (existente) return { criado: false, dados: await serializarAbastecimento(existente.id) };
 
@@ -122,7 +124,14 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
     throw erro(400, 'VALIDACAO', `Informe ${cfg.campos_sistema.km.rotulo}.`, { campos: { km: `Informe ${cfg.campos_sistema.km.rotulo}.` } });
   }
   // campos extras pedidos só em alguns dias da semana: vale o dia do movimento
-  const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras, diaDaSemana(isoData(m.data_referencia)!));
+  const diaMov = diaDaSemana(isoData(m.data_referencia)!);
+  const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras, diaMov);
+  // campos que pedem foto (tipo "Só foto" ou "Exigir foto"); fotos de campos que não pedem são ignoradas
+  const comFoto = camposDoVeiculo(cfg.campos_extras, veiculo.tipo, diaMov).filter(pedeFotoExtra).map((c) => c.id);
+  const errosFoto = validarFotosExtras(cfg.campos_extras, veiculo.tipo, extras, (id) => !!fotosExtras[id], diaMov);
+  if (Object.keys(errosFoto).length) {
+    throw erro(400, 'VALIDACAO', Object.values(errosFoto)[0], { campos: Object.fromEntries(Object.entries(errosFoto).map(([k, v]) => [`extra_${k}`, v])) });
+  }
 
   const dataRef = isoData(m.data_referencia)!;
   // valida a leitura antes de gravar a foto
@@ -130,6 +139,18 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   void leituraPrevia;
 
   const salvo = foto ? await salvarFoto(foto.buffer, veiculo.numero_ordem) : { rel: 'REMOVIDA', bytes: 0 };
+  const salvosExtras: FotosExtras = {};
+  try {
+    for (const id of comFoto) {
+      if (!fotosExtras[id]) continue;
+      const f = await salvarFoto(fotosExtras[id], veiculo.numero_ordem);
+      salvosExtras[id] = { path: f.rel, bytes: f.bytes };
+    }
+  } catch (err) {
+    await apagarFoto(salvo.rel);
+    for (const f of Object.values(salvosExtras)) await apagarFoto(f.path);
+    throw err;
+  }
   try {
     const id = await prisma.$transaction(async (tx) => {
       const mv = await tx.movimento_veiculos.findUnique({
@@ -152,6 +173,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
           registrado_em_aparelho: e.registrado_em_aparelho ? new Date(e.registrado_em_aparelho) : null,
           flags: vol.flags,
           extras,
+          fotos_extras: salvosExtras,
         },
       });
       const dadosMv = {
@@ -206,6 +228,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
     return { criado: true, dados: await serializarAbastecimento(id), avisos: vol.avisos };
   } catch (err) {
     await apagarFoto(salvo.rel);
+    for (const f of Object.values(salvosExtras)) await apagarFoto(f.path);
     if (isUniqueViolation(err)) {
       // reenvio simultâneo com o mesmo client_uuid → devolve o que já foi gravado
       const dup = await prisma.abastecimentos.findUnique({ where: { client_uuid: e.client_uuid } });
@@ -398,24 +421,34 @@ function limparDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, atuais: Valo
   return Object.fromEntries(Object.entries(atuais).filter(([k]) => !ids.has(k)));
 }
 
-/** Troca a foto do odômetro (abastecedor no plantão / janela; admin com justificativa). */
-export async function trocarFoto(id: string, usuario: { id: string; perfil: string }, foto: Buffer, justificativa: string | null) {
+/** Troca a foto do odômetro ou, com `campo`, a de um campo extra (abastecedor no plantão / janela; admin com justificativa). */
+export async function trocarFoto(id: string, usuario: { id: string; perfil: string }, foto: Buffer, justificativa: string | null, campo: string | null = null) {
   const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
   if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
   await exigirPodeCorrigir(a, usuario, justificativa);
+  const cfg = await obterConfig();
+  const fotosAntes = lerFotosExtras(a.fotos_extras);
+  if (campo) {
+    const c = cfg.campos_extras.find((x) => x.id === campo);
+    if ((!c || !pedeFotoExtra(c)) && !fotosAntes[campo]) throw erro(400, 'VALIDACAO', 'Este campo não pede foto.');
+  }
+  const anterior = campo ? fotosAntes[campo]?.path ?? 'REMOVIDA' : a.foto_path;
   const salvo = await salvarFoto(foto, a.veiculo.numero_ordem);
   try {
     await prisma.$transaction(async (tx) => {
+      const comum = { flags: [...new Set([...a.flags, FLAGS.EDITADO])], justificativa: justificativa?.trim() || a.justificativa };
       await tx.abastecimentos.update({
         where: { id },
-        data: { foto_path: salvo.rel, foto_bytes: salvo.bytes, flags: [...new Set([...a.flags, FLAGS.EDITADO])], justificativa: justificativa?.trim() || a.justificativa },
+        data: campo
+          ? { ...comum, fotos_extras: { ...fotosAntes, [campo]: { path: salvo.rel, bytes: salvo.bytes } } }
+          : { ...comum, foto_path: salvo.rel, foto_bytes: salvo.bytes },
       });
       await auditar(tx, {
         entidade: 'abastecimento',
         entidade_id: id,
         acao: 'TROCAR_FOTO',
-        antes: { foto_path: a.foto_path, foto_bytes: a.foto_bytes },
-        depois: { foto_path: salvo.rel, foto_bytes: salvo.bytes },
+        antes: campo ? { campo, foto_path: anterior } : { foto_path: a.foto_path, foto_bytes: a.foto_bytes },
+        depois: campo ? { campo, foto_path: salvo.rel } : { foto_path: salvo.rel, foto_bytes: salvo.bytes },
         justificativa: justificativa?.trim() || null,
         usuario_id: usuario.id,
       });
@@ -425,7 +458,7 @@ export async function trocarFoto(id: string, usuario: { id: string; perfil: stri
     throw err;
   }
   // a foto anterior sai do disco (o caminho fica registrado na auditoria)
-  await apagarFoto(a.foto_path);
+  await apagarFoto(anterior);
   return id;
 }
 
