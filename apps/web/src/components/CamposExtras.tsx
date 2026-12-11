@@ -53,7 +53,7 @@ export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, pr
           <FotoExtra
             id={`${id}-foto`}
             campo={c.id}
-            rotulo={c.tipo === 'foto' ? null : 'Foto para comprovar'}
+            rotulo={c.tipo === 'foto' ? null : `Foto para comprovar: ${c.rotulo}`}
             blob={fotos[c.id] ?? null}
             atual={fotoAtual?.(c.id) ?? null}
             erro={!!erro}

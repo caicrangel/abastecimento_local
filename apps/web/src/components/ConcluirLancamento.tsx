@@ -45,7 +45,7 @@ export function ConcluirLancamento({ item, aoVoltar, aoConcluir }: { item: ItemQ
     const erro = erros[`foto_${id}`];
     return (
       <div data-testid={`concluir-foto-sis-${id}`}>
-        <FotoExtra id={`concluir-${k}`} campo={k} rotulo="Foto para comprovar" blob={fotosSis[k] ?? null} atual={null} erro={!!erro}
+        <FotoExtra id={`concluir-${k}`} campo={k} rotulo={`Foto para comprovar: ${cs[id].rotulo}`} blob={fotosSis[k] ?? null} atual={null} erro={!!erro}
           set={(b) => { setFotosSis((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; }); setErros((x) => ({ ...x, [`foto_${id}`]: '' })); }} />
         {erro && <p className="campo-erro" role="alert">{erro}</p>}
       </div>

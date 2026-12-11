@@ -190,7 +190,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
           return (
             <div key={k}>
               <span className="campo-label">{cs[id].rotulo}</span>
-              <FotoExtra id={`c-${k}`} campo={k} rotulo="Foto para comprovar" blob={fotosExtras[k] ?? null}
+              <FotoExtra id={`c-${k}`} campo={k} rotulo={`Foto para comprovar: ${cs[id].rotulo}`} blob={fotosExtras[k] ?? null}
                 atual={a.fotos_extras?.includes(k) ? `/api/fotos/${a.id}?campo=${k}&thumb=1` : null} erro={false}
                 set={(b) => setFotosExtras((f) => { const n = { ...f }; if (b) n[k] = b; else delete n[k]; return n; })} />
             </div>

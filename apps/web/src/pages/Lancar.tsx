@@ -186,7 +186,7 @@ export function Lancar() {
         <FotoExtra
           id={`foto-${k}`}
           campo={k}
-          rotulo="Foto para comprovar"
+          rotulo={`Foto para comprovar: ${cs[id].rotulo}`}
           blob={fotosExtras[k] ?? null}
           atual={null}
           erro={!!erro}
