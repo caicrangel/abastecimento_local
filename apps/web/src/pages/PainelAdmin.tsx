@@ -7,8 +7,9 @@ import { api } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import type { ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
+import { Sheet } from '../components/Sheet';
 import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
-import { IcAlerta, IcCheck } from '../components/Icones';
+import { IcAlerta, IcCheck, IcSeta } from '../components/Icones';
 import { Progresso } from '../components/Progresso';
 import { LegendaQuadro, Quadro } from '../components/Quadro';
 
@@ -25,11 +26,25 @@ interface Dash {
   progresso: { total: number; abastecidos: number; nao_abastecidos: number; pendentes: number; pct: number; ritmo_hora: number; previsao_termino: string | null; fora_da_lista: number; a_concluir?: number } | null;
   indicadores: Ind | null;
   comparacao: (Ind & { movimentos: number }) | null;
-  alertas: { nivel: 'critico' | 'atencao'; tipo: string; titulo: string; detalhe?: string; veiculos?: string[] }[];
+  alertas: Alerta[];
   por_hora: { hora: number; rotulo: string; quantidade: number }[];
   por_abastecedor: { nome: string; lancamentos: number; diesel_l: number; arla_l: number }[];
   ultimos: { id: string; numero_ordem: string; abastecedor: string; registrado_em: string; diesel_l: number; arla_l: number | null; tem_foto: boolean; flags: string[] }[];
   quadro: { itens: ItemQuadro[]; resumo: ResumoQuadro } | null;
+}
+
+type TipoColuna = 'texto' | 'inteiro' | 'decimal' | 'data' | 'hora';
+interface Alerta {
+  nivel: 'critico' | 'atencao';
+  tipo: string;
+  titulo: string;
+  detalhe?: string;
+  veiculos?: string[];
+  /** tabela que abre ao tocar no alerta */
+  detalhamento?: {
+    colunas: { campo: string; titulo: string; tipo: TipoColuna }[];
+    linhas: (Record<string, string | number | null> & { veiculo_id: string; abastecimento_id: string | null })[];
+  };
 }
 
 const ZONA: Record<string, 'topo' | 'principal' | 'lateral'> = {
@@ -55,11 +70,17 @@ export function PainelAdmin() {
   });
   const [ativo, setAtivo] = useState<ItemQuadro | null>(null);
   const [detalhe, setDetalhe] = useState<string | null>(null);
+  /** lançamentos por onde as setas do detalhe passam (últimos lançamentos ou as linhas de um alerta) */
+  const [navIds, setNavIds] = useState<string[] | null>(null);
+  /** alerta aberto no detalhamento (pelo índice; a lista se atualiza sozinha) */
+  const [alertaAberto, setAlertaAberto] = useState<{ tipo: string; titulo: string } | null>(null);
   const d = q.data;
 
   if (q.isLoading || !d) return <div className="grid gap-4"><div className="skeleton h-10 w-60" /><div className="skeleton h-72" /></div>;
   const mov = d.movimento;
   const aberto = mov?.status === 'ABERTO';
+  // o alerta pode mudar de tamanho na atualização automática: acha pelo tipo e, se houver dois do mesmo tipo, pelo título
+  const alertaAtual = alertaAberto ? d.alertas.find((a) => a.tipo === alertaAberto.tipo && a.titulo === alertaAberto.titulo) ?? d.alertas.find((a) => a.tipo === alertaAberto.tipo) ?? null : null;
   const ativoAtual = ativo ? d.quadro?.itens.find((i) => i.veiculo_id === ativo.veiculo_id) ?? ativo : null;
 
   const blocos: Record<string, ReactNode> = {
@@ -111,13 +132,28 @@ export function PainelAdmin() {
           <p className="text-ok font-semibold flex items-center gap-2"><IcCheck /> Nenhum alerta.</p>
         ) : (
           <ul className="flex flex-col gap-2" data-testid="alertas">
-            {d.alertas.map((a, i) => (
-              <li key={i} className={`rounded-[var(--r-sm)] p-2.5 border-l-4 ${a.nivel === 'critico' ? 'border-bad bg-[color-mix(in_srgb,var(--bad)_10%,transparent)]' : 'border-warn bg-[color-mix(in_srgb,var(--warn)_10%,transparent)]'}`}>
-                <p className="font-bold text-sm flex gap-1.5 items-start"><IcAlerta tamanho={18} className={`shrink-0 ${a.nivel === 'critico' ? 'text-bad' : 'text-warn'}`} />{a.titulo}</p>
-                {a.detalhe && <p className="text-sm mt-0.5">{a.detalhe}</p>}
-                {a.veiculos && <p className="text-sm text-muted mt-0.5 num">{a.veiculos.slice(0, 30).join(' · ')}{a.veiculos.length > 30 ? ` … +${a.veiculos.length - 30}` : ''}</p>}
-              </li>
-            ))}
+            {d.alertas.map((a, i) => {
+              const cls = `rounded-[var(--r-sm)] p-2.5 border-l-4 ${a.nivel === 'critico' ? 'border-bad bg-[color-mix(in_srgb,var(--bad)_10%,transparent)]' : 'border-warn bg-[color-mix(in_srgb,var(--warn)_10%,transparent)]'}`;
+              const corpo = (
+                <>
+                  <p className="font-bold text-sm flex gap-1.5 items-start"><IcAlerta tamanho={18} className={`shrink-0 ${a.nivel === 'critico' ? 'text-bad' : 'text-warn'}`} /><span className="flex-1">{a.titulo}</span>{a.detalhamento && <IcSeta tamanho={18} className="shrink-0 text-muted" />}</p>
+                  {a.detalhe && <p className="text-sm mt-0.5">{a.detalhe}</p>}
+                  {a.veiculos && <p className="text-sm text-muted mt-0.5 num">{a.veiculos.slice(0, 30).join(' · ')}{a.veiculos.length > 30 ? ` … +${a.veiculos.length - 30}` : ''}</p>}
+                </>
+              );
+              return (
+                <li key={i}>
+                  {a.detalhamento ? (
+                    <button type="button" className={`${cls} w-full text-left hover:brightness-95 active:brightness-90 transition`} onClick={() => setAlertaAberto({ tipo: a.tipo, titulo: a.titulo })} data-testid={`alerta-${a.tipo}`}>
+                      {corpo}
+                      <span className="block text-xs font-semibold text-muted mt-1">Ver detalhes</span>
+                    </button>
+                  ) : (
+                    <div className={cls}>{corpo}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Bloco>
@@ -207,8 +243,65 @@ export function PainelAdmin() {
         </div>
       )}
       {ativoAtual && mov && <AcoesVeiculo key={ativoAtual.veiculo_id + ativoAtual.situacao} item={ativoAtual} movimentoId={mov.id} movimentoAberto={aberto} origem="dashboard" aoFechar={() => setAtivo(null)} />}
-      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} navegacao={{ ids: (q.data?.ultimos ?? []).map((u) => u.id), ir: setDetalhe }} />}
+      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => { setDetalhe(null); setNavIds(null); }} navegacao={{ ids: navIds ?? (q.data?.ultimos ?? []).map((u) => u.id), ir: setDetalhe }} />}
+      {alertaAtual?.detalhamento && !detalhe && !ativo && (
+        <DetalheAlerta
+          alerta={alertaAtual}
+          aoFechar={() => setAlertaAberto(null)}
+          aoTocar={(l) => {
+            if (l.abastecimento_id) {
+              setNavIds(alertaAtual.detalhamento!.linhas.flatMap((x) => (x.abastecimento_id ? [x.abastecimento_id] : [])));
+              setDetalhe(l.abastecimento_id);
+              return;
+            }
+            const item = d.quadro?.itens.find((x) => x.veiculo_id === l.veiculo_id);
+            if (item) setAtivo(item);
+          }}
+          podeTocar={(l) => !!l.abastecimento_id || !!d.quadro?.itens.some((x) => x.veiculo_id === l.veiculo_id)}
+        />
+      )}
     </div>
+  );
+}
+
+function fmtCelula(v: string | number | null | undefined, tipo: TipoColuna): string {
+  if (v === null || v === undefined || v === '') return '—';
+  switch (tipo) {
+    case 'inteiro': return formatInteiro(Number(v));
+    case 'decimal': return formatLitros(Number(v));
+    case 'data': return formatDataBR(String(v));
+    case 'hora': return formatHoraBR(String(v));
+    default: return String(v);
+  }
+}
+
+type LinhaAlerta = NonNullable<Alerta['detalhamento']>['linhas'][number];
+
+/** Detalhamento de um alerta: uma linha por veículo; tocar abre o lançamento (com setas) ou as ações do veículo. */
+function DetalheAlerta({ alerta, aoFechar, aoTocar, podeTocar }: { alerta: Alerta; aoFechar: () => void; aoTocar: (l: LinhaAlerta) => void; podeTocar: (l: LinhaAlerta) => boolean }) {
+  const det = alerta.detalhamento!;
+  return (
+    <Sheet aberto aoFechar={aoFechar} largo id="detalhe-alerta" titulo={<span className="flex gap-2 items-start"><IcAlerta tamanho={22} className={`shrink-0 mt-0.5 ${alerta.nivel === 'critico' ? 'text-bad' : 'text-warn'}`} />{alerta.titulo}</span>}>
+      {alerta.detalhe && <p className="text-sm mb-3">{alerta.detalhe}</p>}
+      <p className="text-sm text-muted mb-3">Toque num veículo para ver o lançamento ou agir.</p>
+      <div className="tabela-wrap">
+        <table className="tabela tabela-cards" data-testid="tabela-alerta">
+          <thead><tr>{det.colunas.map((c) => <th key={c.campo} className={c.tipo === 'texto' || c.tipo === 'data' || c.tipo === 'hora' ? '' : 'n'}>{c.titulo}</th>)}</tr></thead>
+          <tbody>
+            {det.linhas.map((l) => {
+              const toca = podeTocar(l);
+              return (
+                <tr key={l.veiculo_id} className={toca ? 'clicavel' : ''} onClick={toca ? () => aoTocar(l) : undefined} data-testid={`linha-alerta-${l.numero_ordem}`}>
+                  {det.colunas.map((c, j) => (
+                    <td key={c.campo} className={`${j === 0 ? 'num cel-titulo' : ''} ${c.tipo === 'texto' || c.tipo === 'data' || c.tipo === 'hora' ? '' : 'n'}`} data-rotulo={c.titulo}>{fmtCelula(l[c.campo], c.tipo)}</td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Sheet>
   );
 }
 

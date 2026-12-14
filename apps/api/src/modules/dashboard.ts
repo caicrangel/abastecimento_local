@@ -23,6 +23,14 @@ interface Alerta {
   titulo: string;
   detalhe?: string;
   veiculos?: string[];
+  /** Tabela do detalhamento (abre ao tocar no alerta): uma linha por veículo. */
+  detalhamento?: Detalhamento;
+}
+
+type TipoColuna = 'texto' | 'inteiro' | 'decimal' | 'data' | 'hora';
+interface Detalhamento {
+  colunas: { campo: string; titulo: string; tipo: TipoColuna }[];
+  linhas: (Record<string, string | number | null> & { veiculo_id: string; abastecimento_id: string | null })[];
 }
 
 async function totaisPorMovimento(ids: string[]) {
@@ -70,16 +78,26 @@ export async function dashboardRotas(app: FastifyInstance) {
     }
     const [veiculosAtivos, ultimos] = await Promise.all([prisma.veiculos.findMany({ where: { ativo: true } }), ultimosAbastecimentos()]);
     const hoje = dataLocalISO(new Date(), env.TZ);
-    const at = { critico: [] as string[], atencao: [] as string[] };
+    type LinhaAT = { v: (typeof veiculosAtivos)[number]; dias: number; ultimo: string | null };
+    const at = { critico: [] as LinhaAT[], atencao: [] as LinhaAT[] };
     for (const v of veiculosAtivos) {
       const u = ultimos.get(v.id);
       const dias = diasSemAbastecer(u ? dataLocalISO(u, env.TZ) : dataLocalISO(v.criado_em, env.TZ), hoje);
       const s = situacaoAT(dias, cfg.at_dias_atencao, cfg.at_dias_critico);
-      if (s === 'critico') at.critico.push(`${v.numero_ordem} (${dias} d)`);
-      else if (s === 'atencao') at.atencao.push(`${v.numero_ordem} (${dias} d)`);
+      if (s === 'critico' || s === 'atencao') at[s].push({ v, dias: dias ?? 0, ultimo: u ? dataLocalISO(u, env.TZ) : null });
     }
-    if (at.critico.length) alertas.push({ nivel: 'critico', tipo: 'AT', titulo: `${at.critico.length} veículo(s) com ${cfg.at_dias_critico}+ dias sem abastecer (risco de perder a AT)`, veiculos: at.critico });
-    if (at.atencao.length) alertas.push({ nivel: 'atencao', tipo: 'AT', titulo: `${at.atencao.length} veículo(s) com ${cfg.at_dias_atencao}+ dias sem abastecer`, veiculos: at.atencao });
+    const detalheAT = (ls: LinhaAT[]): Detalhamento => ({
+      colunas: [
+        { campo: 'numero_ordem', titulo: 'Nº', tipo: 'texto' },
+        { campo: 'modelo', titulo: 'Modelo', tipo: 'texto' },
+        { campo: 'dias', titulo: 'Dias sem abastecer', tipo: 'inteiro' },
+        { campo: 'ultimo', titulo: 'Último abastecimento', tipo: 'data' },
+      ],
+      linhas: [...ls].sort((a, b) => b.dias - a.dias).map((l) => ({ veiculo_id: l.v.id, abastecimento_id: null, numero_ordem: l.v.numero_ordem, modelo: l.v.modelo ?? null, dias: l.dias, ultimo: l.ultimo })),
+    });
+    const txtAT = (ls: LinhaAT[]) => ls.map((l) => `${l.v.numero_ordem} (${l.dias} d)`);
+    if (at.critico.length) alertas.push({ nivel: 'critico', tipo: 'AT', titulo: `${at.critico.length} veículo(s) com ${cfg.at_dias_critico}+ dias sem abastecer (risco de perder a AT)`, veiculos: txtAT(at.critico), detalhamento: detalheAT(at.critico) });
+    if (at.atencao.length) alertas.push({ nivel: 'atencao', tipo: 'AT', titulo: `${at.atencao.length} veículo(s) com ${cfg.at_dias_atencao}+ dias sem abastecer`, veiculos: txtAT(at.atencao), detalhamento: detalheAT(at.atencao) });
 
     if (!mov) {
       return { movimento: null, alertas, progresso: null, indicadores: null, comparacao: null, por_hora: [], por_abastecedor: [], ultimos: [], quadro: null };
@@ -90,10 +108,37 @@ export async function dashboardRotas(app: FastifyInstance) {
     const itensLista = quadro.itens.filter((i) => i.na_lista);
 
     // ---- diário obrigatório (600 L)
-    const diarioNao = itensLista.filter((i) => i.diario_obrigatorio && i.situacao === 'NAO_ABASTECIDO').map((i) => `${i.numero_ordem} — ${i.motivo ?? ''}`);
-    if (diarioNao.length) alertas.push({ nivel: 'critico', tipo: 'DIARIO_NAO_ABASTECIDO', titulo: `${diarioNao.length} veículo(s) de abastecimento diário obrigatório NÃO ABASTECIDO(S)`, veiculos: diarioNao });
-    const diarioPend = itensLista.filter((i) => i.diario_obrigatorio && i.situacao === 'PENDENTE').map((i) => i.numero_ordem);
-    if (diarioPend.length && mov.status === 'ABERTO') alertas.push({ nivel: 'atencao', tipo: 'DIARIO_PENDENTE', titulo: `${diarioPend.length} veículo(s) de 600 L ainda pendente(s)`, veiculos: diarioPend });
+    const diarioNaoIt = itensLista.filter((i) => i.diario_obrigatorio && i.situacao === 'NAO_ABASTECIDO');
+    const diarioNao = diarioNaoIt.map((i) => `${i.numero_ordem} — ${i.motivo ?? ''}`);
+    if (diarioNao.length) {
+      alertas.push({
+        nivel: 'critico', tipo: 'DIARIO_NAO_ABASTECIDO', titulo: `${diarioNao.length} veículo(s) de abastecimento diário obrigatório NÃO ABASTECIDO(S)`, veiculos: diarioNao,
+        detalhamento: {
+          colunas: [
+            { campo: 'numero_ordem', titulo: 'Nº', tipo: 'texto' },
+            { campo: 'motivo', titulo: 'Motivo', tipo: 'texto' },
+            { campo: 'observacao', titulo: 'Observação', tipo: 'texto' },
+            { campo: 'ciencia_por', titulo: 'Marcado por', tipo: 'texto' },
+          ],
+          linhas: diarioNaoIt.map((i) => ({ veiculo_id: i.veiculo_id, abastecimento_id: null, numero_ordem: i.numero_ordem, motivo: i.motivo ?? null, observacao: i.observacao ?? null, ciencia_por: i.ciencia_por_nome ?? null })),
+        },
+      });
+    }
+    const diarioPendIt = itensLista.filter((i) => i.diario_obrigatorio && i.situacao === 'PENDENTE');
+    const diarioPend = diarioPendIt.map((i) => i.numero_ordem);
+    if (diarioPend.length && mov.status === 'ABERTO') {
+      alertas.push({
+        nivel: 'atencao', tipo: 'DIARIO_PENDENTE', titulo: `${diarioPend.length} veículo(s) de 600 L ainda pendente(s)`, veiculos: diarioPend,
+        detalhamento: {
+          colunas: [
+            { campo: 'numero_ordem', titulo: 'Nº', tipo: 'texto' },
+            { campo: 'modelo', titulo: 'Modelo', tipo: 'texto' },
+            { campo: 'tanque', titulo: 'Tanque (L)', tipo: 'decimal' },
+          ],
+          linhas: diarioPendIt.map((i) => ({ veiculo_id: i.veiculo_id, abastecimento_id: null, numero_ordem: i.numero_ordem, modelo: i.modelo ?? null, tanque: i.tanque_diesel_l ?? null })),
+        },
+      });
+    }
 
     // ---- movimentos seguidos sem abastecer (tanque menor)
     const ultimosMovs = await prisma.movimentos.findMany({ where: { data_referencia: { lte: dataDB(dataRef) } }, orderBy: { data_referencia: 'desc' }, take: 15, select: { id: true } });
@@ -103,15 +148,34 @@ export async function dashboardRotas(app: FastifyInstance) {
       if (!porVeic.has(h.veiculo_id)) porVeic.set(h.veiculo_id, new Map());
       porVeic.get(h.veiculo_id)!.set(h.movimento_id, h.situacao);
     }
-    const seguidos: string[] = [];
+    const seguidosIt: { i: (typeof itensLista)[number]; n: number }[] = [];
     for (const i of itensLista) {
       if (i.diario_obrigatorio) continue;
       const mapa = porVeic.get(i.veiculo_id);
       if (!mapa) continue;
       const n = movimentosSeguidosSemAbastecer(ultimosMovs.map((m) => mapa.get(m.id) ?? null));
-      if (n >= cfg.movimentos_sem_abastecer_alerta) seguidos.push(`${i.numero_ordem} (${n} mov.)`);
+      if (n >= cfg.movimentos_sem_abastecer_alerta) seguidosIt.push({ i, n });
     }
-    if (seguidos.length) alertas.push({ nivel: 'atencao', tipo: 'SEGUIDOS', titulo: `${seguidos.length} veículo(s) com ${cfg.movimentos_sem_abastecer_alerta}+ movimentos seguidos sem abastecer`, veiculos: seguidos });
+    const seguidos = seguidosIt.map(({ i, n }) => `${i.numero_ordem} (${n} mov.)`);
+    const SIT: Record<string, string> = { ABASTECIDO: 'Abastecido', NAO_ABASTECIDO: 'Não abastecido', PENDENTE: 'Pendente' };
+    if (seguidos.length) {
+      alertas.push({
+        nivel: 'atencao', tipo: 'SEGUIDOS', titulo: `${seguidos.length} veículo(s) com ${cfg.movimentos_sem_abastecer_alerta}+ movimentos seguidos sem abastecer`, veiculos: seguidos,
+        detalhamento: {
+          colunas: [
+            { campo: 'numero_ordem', titulo: 'Nº', tipo: 'texto' },
+            { campo: 'movimentos', titulo: 'Movimentos sem abastecer', tipo: 'inteiro' },
+            { campo: 'ultimo', titulo: 'Último abastecimento', tipo: 'data' },
+            { campo: 'situacao', titulo: 'Neste movimento', tipo: 'texto' },
+            { campo: 'motivo', titulo: 'Motivo', tipo: 'texto' },
+          ],
+          linhas: [...seguidosIt].sort((a, b) => b.n - a.n).map(({ i, n }) => {
+            const u = ultimos.get(i.veiculo_id);
+            return { veiculo_id: i.veiculo_id, abastecimento_id: i.abastecimento_id ?? null, numero_ordem: i.numero_ordem, movimentos: n, ultimo: u ? dataLocalISO(u, env.TZ) : null, situacao: SIT[i.situacao] ?? i.situacao, motivo: i.motivo ?? null };
+          }),
+        },
+      });
+    }
 
     // ---- inconsistências do movimento
     const inc: Record<string, string[]> = {};
@@ -123,8 +187,51 @@ export async function dashboardRotas(app: FastifyInstance) {
       DIESEL_ALTO: 'diesel alto',
       EDITADO: 'lançamento(s) corrigido(s)',
     };
+    // leitura anterior da roleta (não vem no quadro)
+    const comFlag = quadro.itens.filter((i) => i.flags.length);
+    const mvsFlag = comFlag.length
+      ? await prisma.movimento_veiculos.findMany({ where: { movimento_id: mov.id, veiculo_id: { in: comFlag.map((i) => i.veiculo_id) } }, select: { veiculo_id: true, roleta_anterior: true } })
+      : [];
+    const anterior = new Map(mvsFlag.map((m) => [m.veiculo_id, num(m.roleta_anterior)]));
+    const colRoleta: Detalhamento['colunas'] = [
+      { campo: 'roleta', titulo: 'Leitura', tipo: 'inteiro' },
+      { campo: 'anterior', titulo: 'Anterior', tipo: 'inteiro' },
+      { campo: 'passageiros', titulo: 'Δ', tipo: 'inteiro' },
+    ];
+    const colunasFlag: Record<string, Detalhamento['colunas']> = {
+      ROLETA_NAO_LIDA: [{ campo: 'motivo_roleta', titulo: 'Motivo', tipo: 'texto' }],
+      ROLETA_MENOR: [...colRoleta.slice(0, 2), { campo: 'diferenca', titulo: 'Diferença', tipo: 'inteiro' }],
+      SALTO_ROLETA: colRoleta,
+      DIESEL_ALTO: [{ campo: 'diesel', titulo: 'Diesel (L)', tipo: 'decimal' }, { campo: 'tanque', titulo: 'Tanque (L)', tipo: 'decimal' }],
+      EDITADO: [{ campo: 'diesel', titulo: 'Diesel (L)', tipo: 'decimal' }],
+    };
     for (const [f, vs] of Object.entries(inc)) {
-      alertas.push({ nivel: 'atencao', tipo: f, titulo: `${vs.length} com ${nomesFlag[f] ?? f}`, veiculos: vs });
+      const its = quadro.itens.filter((i) => i.flags.includes(f));
+      alertas.push({
+        nivel: 'atencao', tipo: f, titulo: `${vs.length} com ${nomesFlag[f] ?? f}`, veiculos: vs,
+        detalhamento: {
+          colunas: [
+            { campo: 'numero_ordem', titulo: 'Nº', tipo: 'texto' },
+            { campo: 'hora', titulo: 'Hora', tipo: 'hora' },
+            ...(colunasFlag[f] ?? []),
+            { campo: 'abastecedor', titulo: 'Abastecedor', tipo: 'texto' },
+          ],
+          linhas: its.map((i) => ({
+            veiculo_id: i.veiculo_id,
+            abastecimento_id: i.abastecimento_id ?? null,
+            numero_ordem: i.numero_ordem,
+            hora: i.hora ? new Date(i.hora).toISOString() : null,
+            roleta: i.roleta ?? null,
+            anterior: anterior.get(i.veiculo_id) ?? null,
+            passageiros: i.passageiros ?? null,
+            diferenca: i.roleta !== null && i.roleta !== undefined && anterior.get(i.veiculo_id) != null ? i.roleta - anterior.get(i.veiculo_id)! : null,
+            motivo_roleta: i.roleta_nao_lida_motivo ?? null,
+            diesel: i.diesel_l ?? null,
+            tanque: i.tanque_diesel_l ?? null,
+            abastecedor: i.abastecedor ?? null,
+          })),
+        },
+      });
     }
     alertas.sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === 'critico' ? -1 : 1));
 

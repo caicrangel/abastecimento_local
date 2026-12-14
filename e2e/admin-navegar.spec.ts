@@ -45,3 +45,40 @@ test('detalhe do lançamento: setas passam de um lançamento para o outro', asyn
   await expect(det.getByTestId('posicao-lancamento')).toHaveText(`1 de ${total}`);
   await expect(det).toContainText(n1);
 });
+
+/** Tocar num alerta do painel abre o detalhamento; tocar no veículo abre o lançamento. */
+test('alerta do painel abre o detalhamento e o lançamento do veículo', async ({ page, browser }) => {
+  const abastecedor = await novaSessao(browser, 'marcos');
+  let numero = '';
+  try {
+    await garantirMovimento(abastecedor);
+    const v = (await pendentes(abastecedor, 3)).find((x) => (x.ultima_roleta ?? 0) > 100)!;
+    numero = v.numero_ordem;
+    const r = await abastecedor.request.post('/api/abastecimentos', {
+      headers: { 'idempotency-key': randomUUID() },
+      multipart: {
+        veiculo_id: v.veiculo_id,
+        roleta: String(v.ultima_roleta! - 10),
+        confirma_leitura: 'true',
+        arla_l: '0',
+        diesel_l: '40',
+        foto: { name: 'f.jpg', mimeType: 'image/jpeg', buffer: FOTO },
+      },
+    });
+    expect(r.ok(), await r.text()).toBeTruthy();
+  } finally {
+    await abastecedor.context().close();
+  }
+
+  await entrar(page, 'admin', 'admin123');
+  await page.goto('/');
+  await page.getByTestId('alerta-ROLETA_MENOR').click();
+  const sheet = page.getByTestId('detalhe-alerta');
+  await expect(sheet).toBeVisible();
+  const linha = sheet.getByTestId(`linha-alerta-${numero}`);
+  await linha.click();
+  const det = page.getByTestId('detalhe-lancamento');
+  await expect(det).toContainText(numero);
+  await det.getByRole('button', { name: 'Fechar' }).first().click();
+  await expect(page.getByTestId('detalhe-alerta')).toBeVisible();
+});
