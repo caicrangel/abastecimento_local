@@ -378,7 +378,14 @@ function DetalheMovimento({ selId }: { selId: string }) {
       )}
 
       {ativoAtual && m && <AcoesVeiculo key={ativoAtual.item.veiculo_id + ativoAtual.item.situacao} item={ativoAtual.item} movimentoId={m.id} movimentoAberto={admin && aberto} iniciarEmNao={ativoAtual.nao} origem="movimento" aoFechar={() => setAtivo(null)} />}
-      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
+      {detalhe && (
+        <DetalheAbastecimento
+          id={detalhe}
+          aoFechar={() => setDetalhe(null)}
+          // setas: passa pelos abastecidos na ordem da tabela
+          navegacao={{ ids: porAba('ABASTECIDO').flatMap((i) => (i.abastecimento_id ? [i.abastecimento_id] : [])), ir: setDetalhe }}
+        />
+      )}
       {fechar && estadoParaFechar && (
         <FecharMovimento e={estadoParaFechar} aoFechar={() => setFechar(false)} aoAbrirVeiculo={(i) => { setFechar(false); setAtivo({ item: i, nao: false }); }} aoConcluir={() => setFechar(false)} />
       )}

@@ -207,7 +207,7 @@ export function PainelAdmin() {
         </div>
       )}
       {ativoAtual && mov && <AcoesVeiculo key={ativoAtual.veiculo_id + ativoAtual.situacao} item={ativoAtual} movimentoId={mov.id} movimentoAberto={aberto} origem="dashboard" aoFechar={() => setAtivo(null)} />}
-      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} />}
+      {detalhe && <DetalheAbastecimento id={detalhe} aoFechar={() => setDetalhe(null)} navegacao={{ ids: (q.data?.ultimos ?? []).map((u) => u.id), ir: setDetalhe }} />}
     </div>
   );
 }

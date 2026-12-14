@@ -130,7 +130,7 @@ export function MeusLancamentos({ embutido = false }: { embutido?: boolean }) {
         </section>
       )}
       {embutido && <p className="text-sm text-muted">Você pode corrigir ou desfazer por até {janela} min depois de salvar. Depois disso, só o administrador.</p>}
-      {aberto && <DetalheAbastecimento id={aberto} aoFechar={() => setAberto(null)} />}
+      {aberto && <DetalheAbastecimento id={aberto} aoFechar={() => setAberto(null)} navegacao={{ ids: lista.map((x) => x.id), ir: setAberto }} />}
     </div>
   );
 }

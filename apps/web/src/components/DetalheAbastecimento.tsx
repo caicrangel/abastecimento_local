@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { chaveFotoSistema, diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
@@ -9,7 +9,7 @@ import { Flags } from './AcoesVeiculo';
 import { comprimirFoto } from '../lib/foto';
 import { Campo, CampoRoleta, camposLeitura, Info, leituraVazia, type EstadoLeitura } from './Campos';
 import { CamposExtras, FotoExtra, checarExtrasForm, extrasParaForm, InfoExtras, type EstadoExtras, type FotosForm } from './CamposExtras';
-import { IcCadeado, IcCamera, IcLapis, IcLixo } from './Icones';
+import { IcCadeado, IcCamera, IcLapis, IcLixo, IcSeta, IcVoltar } from './Icones';
 import { Sheet } from './Sheet';
 import { useToast } from './Toast';
 
@@ -20,14 +20,56 @@ const ROTULO_ACAO: Record<string, string> = {
   EXCLUIR: 'Excluído',
 };
 
-export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: () => void }) {
+/** Lista em que o lançamento está (ex.: abastecidos do movimento), para passar de um para o outro com as setas. */
+export interface NavegacaoLancamentos {
+  ids: string[];
+  ir: (id: string) => void;
+}
+
+const buscar = (id: string) => api<Abastecimento>(`/api/abastecimentos/${id}`);
+
+export function DetalheAbastecimento({ id, aoFechar, navegacao }: { id: string; aoFechar: () => void; navegacao?: NavegacaoLancamentos }) {
   const { admin, conferente, usuario, config } = useApp();
   const cs = config.campos_sistema;
   const estado = useEstado();
-  const q = useQuery({ queryKey: ['abastecimento', id], queryFn: () => api<Abastecimento>(`/api/abastecimentos/${id}`) });
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['abastecimento', id], queryFn: () => buscar(id), placeholderData: (anterior) => anterior });
   const [modo, setModo] = useState<'ver' | 'corrigir' | 'excluir'>('ver');
   const [fotoGrande, setFotoGrande] = useState(false);
-  const a = q.data;
+  const toque = useRef<{ x: number; y: number } | null>(null);
+  // dado do lançamento anterior enquanto o novo carrega: mostra só se for o mesmo id
+  const a = q.data?.id === id ? q.data : undefined;
+
+  const pos = navegacao ? navegacao.ids.indexOf(id) : -1;
+  const anterior = pos > 0 ? navegacao!.ids[pos - 1] : null;
+  const proximo = pos >= 0 && pos < navegacao!.ids.length - 1 ? navegacao!.ids[pos + 1] : null;
+  useEffect(() => {
+    setModo('ver');
+    setFotoGrande(false);
+  }, [id]);
+  // já busca os vizinhos: a troca fica instantânea
+  useEffect(() => {
+    for (const v of [anterior, proximo]) if (v) void qc.prefetchQuery({ queryKey: ['abastecimento', v], queryFn: () => buscar(v), staleTime: 30_000 });
+  }, [anterior, proximo, qc]);
+  // setas do teclado (só vendo, fora de campos de texto)
+  useEffect(() => {
+    if (!navegacao || modo !== 'ver' || fotoGrande) return;
+    const tecla = (e: KeyboardEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName)) return;
+      if (e.key === 'ArrowLeft' && anterior) { e.preventDefault(); navegacao.ir(anterior); }
+      if (e.key === 'ArrowRight' && proximo) { e.preventDefault(); navegacao.ir(proximo); }
+    };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [navegacao, modo, fotoGrande, anterior, proximo]);
+  const setas = navegacao && pos >= 0 && navegacao.ids.length > 1 && modo === 'ver' ? (
+    <span className="inline-flex items-center gap-1 text-sm font-semibold text-muted" data-testid="navegar-lancamentos">
+      <button type="button" className="btn btn-ghost btn-sm !px-2" disabled={!anterior} onClick={() => anterior && navegacao.ir(anterior)} aria-label="Lançamento anterior" title="Anterior (←)" data-testid="lancamento-anterior"><IcVoltar tamanho={20} /></button>
+      <span className="num whitespace-nowrap" data-testid="posicao-lancamento">{pos + 1} de {navegacao.ids.length}</span>
+      <button type="button" className="btn btn-ghost btn-sm !px-2" disabled={!proximo} onClick={() => proximo && navegacao.ir(proximo)} aria-label="Próximo lançamento" title="Próximo (→)" data-testid="lancamento-proximo"><IcSeta tamanho={20} /></button>
+    </span>
+  ) : null;
   const minutos = a ? (Date.now() - new Date(a.registrado_em).getTime()) / 60_000 : 0;
   // com o movimento aberto (ou reaberto) o abastecedor corrige os seus sem limite de minutos
   const noPlantao = !!a && !!estado.data?.corrige_no_plantao && estado.data.movimento?.id === a.movimento_id;
@@ -35,7 +77,12 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
   const podeCorrigir = admin || proprioNaJanela;
 
   return (
-    <Sheet aberto aoFechar={aoFechar} largo id="detalhe-lancamento" titulo={a ? <span><span className="num text-3xl">{a.numero_ordem}</span> <span className="text-muted text-base font-semibold">· {formatDataBR(a.data_referencia)} às {formatHoraBR(a.registrado_em)}</span></span> : 'Lançamento'}>
+    <Sheet aberto aoFechar={aoFechar} largo id="detalhe-lancamento" titulo={
+      <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {a ? <span><span className="num text-3xl">{a.numero_ordem}</span> <span className="text-muted text-base font-semibold">· {formatDataBR(a.data_referencia)} às {formatHoraBR(a.registrado_em)}</span></span> : 'Lançamento'}
+        {setas}
+      </span>
+    }>
       {!a ? (
         <div className="skeleton h-60" />
       ) : modo === 'corrigir' ? (
@@ -43,7 +90,21 @@ export function DetalheAbastecimento({ id, aoFechar }: { id: string; aoFechar: (
       ) : modo === 'excluir' ? (
         <Excluir a={a} aoFim={aoFechar} aoVoltar={() => setModo('ver')} />
       ) : (
-        <div className="grid gap-4 tab:grid-cols-[1fr_1.1fr]">
+        <div
+          className="grid gap-4 tab:grid-cols-[1fr_1.1fr]"
+          // no celular: arrastar para o lado troca de lançamento
+          onTouchStart={(e) => { toque.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+          onTouchEnd={(e) => {
+            const t = toque.current;
+            toque.current = null;
+            if (!t || !navegacao) return;
+            const dx = e.changedTouches[0].clientX - t.x;
+            const dy = e.changedTouches[0].clientY - t.y;
+            if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+            if (dx > 0 && anterior) navegacao.ir(anterior);
+            if (dx < 0 && proximo) navegacao.ir(proximo);
+          }}
+        >
           <div>
             {a.tem_foto ? (
               <button className="block w-full" onClick={() => setFotoGrande(true)} aria-label="Ampliar foto">
