@@ -480,7 +480,7 @@ function EscolherVeiculo({ lista, carregando, aoEscolher, maquinas, setMaquinas,
   const filtrados = useMemo(() => lista.filter((v) => !busca || v.numero_ordem.includes(busca.trim()) || v.numero_ordem.endsWith(busca.trim())).slice(0, 80), [lista, busca]);
   return (
     <div className="flex flex-col gap-2">
-      <label className="campo-label" htmlFor="busca-veiculo">Veículo</label>
+      <label className="campo-label" htmlFor="busca-veiculo">{maquinas ? 'Máquina / fora da lista' : 'Veículo'}</label>
       <input
         id="busca-veiculo"
         className="input input-grande"
@@ -502,9 +502,9 @@ function EscolherVeiculo({ lista, carregando, aoEscolher, maquinas, setMaquinas,
         data-testid="busca-veiculo"
       />
       {erro && <p className="campo-erro">{erro}</p>}
-      <ul id="lista-veiculos" role="listbox" className="card max-h-[46dvh] overflow-y-auto divide-y divide-[var(--border)]" aria-label="Veículos pendentes">
+      <ul id="lista-veiculos" role="listbox" className="card max-h-[46dvh] overflow-y-auto divide-y divide-[var(--border)]" aria-label={maquinas ? 'Máquinas e veículos fora da lista' : 'Veículos pendentes'}>
         {carregando && <li className="p-4"><div className="skeleton h-6" /></li>}
-        {!carregando && !filtrados.length && <li className="p-4 text-muted">{lista.length ? 'Nenhum pendente com esse número.' : 'Nenhum veículo pendente.'}</li>}
+        {!carregando && !filtrados.length && <li className="p-4 text-muted">{lista.length ? 'Nenhum pendente com esse número.' : maquinas ? 'Nenhuma máquina ou veículo fora da lista para lançar.' : 'Nenhum veículo pendente.'}</li>}
         {filtrados.map((v) => (
           <li key={v.veiculo_id} role="option" aria-selected="false">
             <button type="button" className="w-full flex items-center gap-3 px-4 min-h-14 text-left hover:bg-surface-2" onClick={() => aoEscolher(v.veiculo_id)} data-testid="opcao-veiculo">
@@ -518,7 +518,7 @@ function EscolherVeiculo({ lista, carregando, aoEscolher, maquinas, setMaquinas,
       </ul>
       <label className="flex items-center gap-2 text-sm font-semibold mt-1 min-h-10">
         <input type="checkbox" className="w-5 h-5 accent-[var(--accent)]" checked={maquinas} onChange={(e) => setMaquinas(e.target.checked)} />
-        Mostrar máquinas e equipamentos
+        Só máquinas e veículos fora da lista
       </label>
     </div>
   );

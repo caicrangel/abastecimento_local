@@ -26,4 +26,9 @@ test('Painel tem atalho para lançar máquina / fora da lista', async ({ page })
   await page.getByTestId('btn-lancar-maquina').click();
   await expect(page).toHaveURL(/\/lancar\?maquinas=1/);
   await expect(page.getByTestId('busca-veiculo')).toBeVisible();
+  // só máquinas e fora da lista: os ônibus da lista do movimento não aparecem aqui
+  const r = await (await page.request.get('/api/lancamento/pendentes?maquinas=1')).json();
+  expect(r.veiculos.every((v: { na_lista: boolean }) => !v.na_lista)).toBe(true);
+  const [onibus] = await pendentes(page, 1);
+  await expect(page.getByTestId('opcao-veiculo').filter({ hasText: onibus.numero_ordem })).toHaveCount(0);
 });

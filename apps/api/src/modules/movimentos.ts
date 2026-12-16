@@ -135,7 +135,7 @@ export async function movimentosRotas(app: FastifyInstance) {
     return marcarLote(req.params.id, u.id, d);
   });
 
-  // ---- formulário de lançamento: só PENDENTE (+ NÃO ABASTECIDO que chegou depois, + máquinas se pedido)
+  // ---- formulário de lançamento: só PENDENTE (+ NÃO ABASTECIDO que chegou depois); com maquinas=1, só máquinas e fora da lista
   app.get('/api/lancamento/pendentes', async (req) => {
     const q = z.object({ maquinas: z.enum(['0', '1']).optional(), incluir: z.string().uuid().optional() }).parse(req.query);
     const m = await movimentoAberto();
@@ -145,7 +145,10 @@ export async function movimentosRotas(app: FastifyInstance) {
       where: { movimento_id: m.id, OR: [{ situacao: 'PENDENTE' }, ...(q.incluir ? [{ veiculo_id: q.incluir, situacao: 'NAO_ABASTECIDO' as const }] : [])] },
       include: { veiculo: true },
     });
-    const veiculos = linhas.filter((l) => l.veiculo.ativo).map((l) => ({ v: l.veiculo, mv: l }));
+    // "Máquina / fora da lista": só o que não está na lista do movimento (os veículos da lista ficam no quadro)
+    const veiculos = linhas
+      .filter((l) => l.veiculo.ativo && (q.maquinas !== '1' || !l.na_lista || l.veiculo_id === q.incluir))
+      .map((l) => ({ v: l.veiculo, mv: l }));
     if (q.maquinas === '1') {
       const jaNoMov = new Set((await prisma.movimento_veiculos.findMany({ where: { movimento_id: m.id }, select: { veiculo_id: true } })).map((x) => x.veiculo_id));
       const fora = await prisma.veiculos.findMany({ where: { ativo: true, controla_pendencia: false } });
