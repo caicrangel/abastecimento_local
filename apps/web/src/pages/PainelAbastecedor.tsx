@@ -8,6 +8,7 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
+import { AlertasAbastecedor } from '../components/AlertasAbastecedor';
 import { IcAlerta, IcBomba, IcCheck, IcSelecao, IcX } from '../components/Icones';
 import { LoteSheet } from '../components/LoteSheet';
 import { Progresso } from '../components/Progresso';
@@ -116,7 +117,7 @@ function SemMovimento({ e }: { e: EstadoAtual }) {
 }
 
 export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
-  const { config } = useApp();
+  const { config, usuario } = useApp();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const mov = e.movimento!;
@@ -171,7 +172,6 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
     });
 
   const selecionadosItens = itensTodos.filter((i) => sel.has(i.veiculo_id));
-  const diariosPendentes = itens.filter((i) => i.diario_obrigatorio && i.situacao === 'PENDENTE');
 
   return (
     <div className="flex flex-col gap-4">
@@ -212,6 +212,10 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
         )}
       </section>
 
+      {aberto && !selecionando && (
+        <AlertasAbastecedor itens={itensTodos} usuarioId={usuario?.id ?? null} aoAbrir={(i) => { setIniciarNao(false); setAtivo(i); }} />
+      )}
+
       <section className="card card-pad !p-2.5 tab:!p-[var(--pad)]">
         <Quadro
           itens={itens}
@@ -234,16 +238,6 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
           </div>
         </div>
       </section>
-
-      {aberto && diariosPendentes.length > 0 && (
-        <div className="card card-pad flex gap-3 items-start border-l-4 !border-l-bad">
-          <IcAlerta className="text-bad shrink-0" />
-          <p>
-            <b>Abastecimento diário obrigatório (600 L) ainda faltando:</b>{' '}
-            <span className="num text-base">{diariosPendentes.map((i) => i.numero_ordem).join(', ')}</span>
-          </p>
-        </div>
-      )}
 
       {/* rodapé: seleção múltipla ou fechar */}
       {aberto && selecionando && (

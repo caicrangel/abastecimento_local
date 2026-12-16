@@ -268,6 +268,30 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
 .login-olho:hover, .login-olho[aria-pressed="true"] { color: var(--fg); background: var(--surface-2); }
 .login-olho:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+/* painel de alertas do abastecedor */
+.alertas-ab { padding: 0; overflow: hidden; }
+.alertas-ab-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.7rem var(--pad); border-bottom: 1px solid var(--border); }
+.alertas-ab-topo .segmentado > button { min-height: 32px; font-size: 0.85rem; padding: 0 0.7rem; }
+.alertas-ab-titulo { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 40px; min-width: 0; }
+.alertas-ab-resumo { display: flex; gap: 0.4rem; padding: 0.6rem var(--pad) 0.75rem; overflow-x: auto; }
+.alertas-ab-pilula { flex: none; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0 0.75rem; border-radius: 999px; font-size: 0.88rem; font-weight: 600; border: 1px solid color-mix(in srgb, var(--nivel) 45%, var(--border)); background: color-mix(in srgb, var(--nivel) 10%, var(--surface)); }
+.alertas-ab-pilula.nivel-bad { --nivel: var(--bad); }
+.alertas-ab-pilula.nivel-warn { --nivel: var(--warn); }
+.alertas-ab-pilula.nivel-conc { --nivel: var(--conc); }
+.alertas-ab-topo:has(+ .alertas-ab-resumo), .alertas-ab-topo:last-child { border-bottom: 0; }
+.alertas-ab-vazio { padding: 0.75rem var(--pad); color: var(--muted); font-size: 0.92rem; }
+.alertas-ab-lista { display: grid; gap: 1px; background: var(--border); }
+@media (min-width: 900px) { .alertas-ab-lista { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); } }
+.alertas-ab-grupo { background: var(--surface); padding: 0.7rem var(--pad) 0.8rem; border-left: 4px solid var(--nivel); display: flex; flex-direction: column; gap: 0.35rem; }
+.alertas-ab-grupo.nivel-bad { --nivel: var(--bad); }
+.alertas-ab-grupo.nivel-warn { --nivel: var(--warn); }
+.alertas-ab-grupo.nivel-conc { --nivel: var(--conc); }
+.alertas-ab-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.alertas-ab-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.15rem; }
+.alertas-ab-chip { display: inline-flex; align-items: baseline; gap: 0.4rem; min-height: 40px; padding: 0.3rem 0.7rem; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--nivel) 45%, var(--border)); background: color-mix(in srgb, var(--nivel) 8%, var(--surface)); font-size: 1.05rem; }
+.alertas-ab-chip:hover { background: color-mix(in srgb, var(--nivel) 16%, var(--surface)); }
+.alertas-ab-chip:focus-visible { outline: 2px solid var(--nivel); outline-offset: 2px; }
+
 /* filtros da tabela do movimento */
 .filtros-movimento { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.75rem; padding: 0.75rem var(--pad); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .filtros-movimento .filtro { flex: 1 1 9.5rem; max-width: 15rem; }
