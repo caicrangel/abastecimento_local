@@ -16,7 +16,11 @@ export function irParaLogin() {
 }
 
 export async function sair() {
-  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
+  // espera o servidor apagar a sessão (é rápido) para o login não achar a sessão ainda viva.
+  // Se a rede travar, sai da tela depois de 2 s; o pedido NÃO é cancelado (keepalive: segue mesmo
+  // trocando de página), então a sessão é apagada no servidor assim que a rede responder.
+  const pedido = fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(() => undefined);
+  await Promise.race([pedido, new Promise((r) => setTimeout(r, 2000))]);
   canal?.postMessage('saiu');
   irParaLogin();
 }

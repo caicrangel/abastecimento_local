@@ -169,9 +169,9 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     } catch {
       throw erro(404, 'NAO_ENCONTRADO', 'Arquivo da foto não encontrado.');
     }
-    // a foto pode ser trocada na correção: o navegador revalida (304 barato) em vez de guardar 1 dia
+    // no-store: a foto não fica no disco do aparelho (nada a apagar ao sair; o "sair" fica imediato)
     const etag = `"${createHash('sha1').update(rel).digest('hex').slice(0, 20)}"`;
-    reply.header('Cache-Control', 'private, no-cache');
+    reply.header('Cache-Control', 'private, no-store');
     reply.header('ETag', etag);
     if (req.headers['if-none-match'] === etag) return reply.status(304).send();
     reply.type('image/jpeg');

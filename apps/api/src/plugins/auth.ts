@@ -57,8 +57,8 @@ export async function encerrarSessao(req: FastifyRequest, reply: FastifyReply) {
   const token = req.cookies[COOKIE];
   if (token) await prisma.sessoes.deleteMany({ where: { id: hashToken(token) } });
   reply.clearCookie(COOKIE, { path: '/', httpOnly: true, sameSite: 'strict', secure: env.COOKIE_SECURE });
-  // limpa o cache HTTP do navegador (fotos e páginas) — vale em HTTPS
-  reply.header('Clear-Site-Data', '"cache"');
+  // Sem "Clear-Site-Data: cache": o navegador segura a resposta segundos apagando o cache do site.
+  // Não precisa: nada com dado de usuário vai para o cache (API e páginas no-store; fotos private, no-store).
 }
 
 /** Encerra as outras sessões do usuário (troca de senha): só o aparelho atual continua. */

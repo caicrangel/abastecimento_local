@@ -655,10 +655,10 @@ describe('admin: correção, exclusão, dashboard e relatórios', () => {
     expect(ok.json().flags).toContain('EDITADO');
     const aud = await prisma.auditoria.findFirst({ where: { entidade_id: l.id, acao: 'TROCAR_FOTO' } });
     expect(aud?.antes).toMatchObject({ foto_path: antes });
-    // o navegador recebe outra versão (ETag muda) e revalida a que já tem
+    // outra versão (ETag muda); a foto não fica guardada no aparelho
     const f2 = await get(`/api/fotos/${l.id}`, marcos);
     expect(f2.headers.etag).not.toBe(etag1);
-    expect(f2.headers['cache-control']).toContain('no-cache');
+    expect(f2.headers['cache-control']).toBe('private, no-store');
     const f304 = await app.inject({ method: 'GET', url: `/api/fotos/${l.id}`, headers: { cookie: marcos, 'if-none-match': String(f2.headers.etag) } });
     expect(f304.statusCode).toBe(304);
     // admin precisa de justificativa
