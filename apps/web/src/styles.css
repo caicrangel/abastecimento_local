@@ -214,18 +214,66 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
 }
 
 /* ---------- Tela de entrada */
+.login { background: var(--bg); }
 .login-painel {
-  flex-direction: column; justify-content: space-between; gap: 2.5rem; padding: 3rem clamp(2rem, 5vw, 4.5rem);
-  background: #15191d; color: #f1f3f5; position: relative; overflow: hidden;
+  flex-direction: column; justify-content: space-between; gap: 2rem; padding: 3rem clamp(2rem, 5vw, 4.5rem);
+  background:
+    radial-gradient(60% 45% at 50% 52%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    linear-gradient(160deg, #161b21 0%, #0d1014 100%);
+  color: #f1f3f5; position: relative; overflow: hidden; isolation: isolate;
 }
-.login-quadro { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; max-width: 640px; }
+/* marcador de combustível: o destaque da tela */
+.login-marcador { width: min(100%, 520px); align-self: center; position: relative; z-index: 1; filter: drop-shadow(0 18px 40px rgb(0 0 0 / 0.45)); }
+.login-marcador .m-trilho { fill: none; stroke: #262d35; stroke-width: 18; stroke-linecap: round; }
+.login-marcador .m-reserva { fill: none; stroke: var(--bad); stroke-width: 18; stroke-linecap: round; }
+.login-marcador .m-nivel { fill: none; stroke: var(--accent); stroke-width: 18; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; animation: login-nivel 1.6s cubic-bezier(.3,.8,.3,1) both 0.2s; }
+.login-marcador .m-marca { stroke: #56606b; stroke-width: 2; stroke-linecap: round; }
+.login-marcador .m-marca.longa { stroke: #c9d0d7; stroke-width: 3.5; }
+.login-marcador .m-letra { fill: #e8ecef; font-family: var(--font-display); font-weight: 700; font-size: 24px; text-anchor: middle; }
+.login-marcador .m-bomba { fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.login-marcador .m-ponteiro line { stroke: #fff; stroke-width: 6; stroke-linecap: round; }
+.login-marcador .m-ponteiro { animation: login-ponteiro 1.6s cubic-bezier(.3,.8,.3,1) both 0.2s; transform: rotate(var(--fim)); }
+.login-marcador .m-eixo { fill: #fff; stroke: #0d1014; stroke-width: 4; }
+@keyframes login-ponteiro { from { transform: rotate(6deg); } to { transform: rotate(var(--fim)); } }
+@keyframes login-nivel { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .login-marcador .m-ponteiro, .login-marcador .m-nivel { animation: none; }
+}
+/* quadro da frota ao fundo, sumindo para baixo */
+.login-quadro {
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 7px; max-width: 560px; width: 100%; align-self: center;
+  opacity: 0.55; -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 95%); mask-image: linear-gradient(to bottom, #000 0%, transparent 95%);
+}
 .login-quadro span {
-  font-family: var(--font-display); font-weight: 700; font-size: clamp(1rem, 1.5vw, 1.35rem); text-align: center;
-  padding: 0.55rem 0; border-radius: 8px; border: 1.5px solid #3a434d; color: #aeb7c0; background: #1c2126;
+  font-family: var(--font-display); font-weight: 700; font-size: clamp(0.9rem, 1.2vw, 1.1rem); text-align: center;
+  padding: 0.4rem 0; border-radius: 7px; border: 1.5px solid #333b44; color: #8d97a1; background: #181d22;
 }
-.login-quadro span[data-s="ok"] { background: color-mix(in srgb, var(--ok) 26%, #1c2126); border-color: color-mix(in srgb, var(--ok) 60%, #1c2126); color: #e7f6ec; }
-.login-quadro span[data-s="bad"] { background: color-mix(in srgb, var(--bad) 30%, #1c2126); border-color: var(--bad); color: #fde8e8; }
-.login-quadro span[data-s="pend"]:nth-child(28) { border-color: var(--accent); color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+.login-quadro span[data-s="ok"] { background: color-mix(in srgb, var(--ok) 24%, #181d22); border-color: color-mix(in srgb, var(--ok) 55%, #181d22); color: #dff3e6; }
+.login-quadro span[data-s="bad"] { background: color-mix(in srgb, var(--bad) 28%, #181d22); border-color: var(--bad); color: #fde8e8; }
+/* celular: o marcador numa faixa escura acima do formulário */
+.login-faixa {
+  display: flex; flex-direction: column; align-items: center; padding: 1.1rem 1rem 1.2rem; border-radius: calc(var(--r) + 4px); color: #f1f3f5;
+  background: radial-gradient(70% 70% at 50% 60%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 75%), linear-gradient(160deg, #161b21 0%, #0d1014 100%);
+}
+.login-faixa .login-marcador { width: min(100%, 230px); filter: none; }
+/* lado do formulário */
+.login-lado { background: radial-gradient(80% 60% at 100% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%), var(--bg); }
+.login-cartao { background: var(--surface); border: 1px solid var(--border); border-radius: calc(var(--r) + 4px); padding: clamp(1.4rem, 4vw, 2.2rem); box-shadow: var(--shadow-alta); }
+.login-campo { position: relative; display: flex; align-items: center; }
+.login-campo > svg { position: absolute; left: 0.9rem; color: var(--muted); pointer-events: none; }
+.login-campo > .input { padding-left: 2.75rem; width: 100%; }
+.login-campo > .input[type="password"], .login-campo > .input#senha { padding-right: 3.1rem; }
+.login-campo:focus-within > svg { color: var(--fg); }
+.login-olho { position: absolute; right: 0.35rem; width: 2.6rem; height: 2.6rem; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--muted); }
+.login-olho:hover, .login-olho[aria-pressed="true"] { color: var(--fg); background: var(--surface-2); }
+.login-olho:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* filtros da tabela do movimento */
+.filtros-movimento { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.75rem; padding: 0.75rem var(--pad); border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.filtros-movimento .filtro { flex: 1 1 9.5rem; max-width: 15rem; }
+.filtros-movimento .filtro .input { min-height: 40px; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+.filtros-movimento-fim { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; min-height: 40px; }
+@media (max-width: 699.98px) { .filtros-movimento .filtro { max-width: none; flex-basis: calc(50% - 0.4rem); } }
 
 /* ---------- Página: cabeçalho, seções e menus de seção */
 .pagina { display: flex; flex-direction: column; gap: 1.25rem; }
