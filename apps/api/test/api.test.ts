@@ -525,6 +525,29 @@ describe('admin: correção, exclusão, dashboard e relatórios', () => {
       const r = await get(`/api/relatorios/${c}`, admin);
       expect(r.statusCode, `${c}: ${r.body}`).toBe(200);
     }
+    // R7: filtro pelo tipo da ocorrência (não pelo tipo do veículo)
+    await prisma.movimento_veiculos.updateMany({ where: { movimento_id: m.id, veiculo_id: vs[2].id }, data: { roleta_flags: ['ROLETA_NAO_LIDA'], roleta_nao_lida_motivo: 'Visor apagado' } });
+    const todas = (await get('/api/relatorios/R7', admin)).json();
+    const so = (await get('/api/relatorios/R7?ocorrencia=ROLETA_NAO_LIDA', admin)).json();
+    expect(so.colunas.map((c: { titulo: string }) => c.titulo)).toContain('Ocorrência');
+    expect(so.linhas.length).toBeGreaterThan(0);
+    expect(so.linhas.every((l: { flag: string }) => l.flag === 'Roleta não lida')).toBe(true);
+    expect((await get('/api/relatorios/R7?ocorrencia=EDITADO', admin)).json().linhas.length).toBe(todas.linhas.filter((l: { flag: string }) => l.flag === 'Lançamento corrigido').length);
+    expect((await get('/api/relatorios/R7?ocorrencia=ONIBUS', admin)).statusCode).toBe(400);
+    // R2/R8: com e sem alerta
+    const r2com = (await get('/api/relatorios/R2?ocorrencia=COM', admin)).json();
+    const r2sem = (await get('/api/relatorios/R2?ocorrencia=SEM', admin)).json();
+    const r2 = (await get('/api/relatorios/R2', admin)).json();
+    expect(r2com.linhas.length + r2sem.linhas.length).toBe(r2.linhas.length);
+    expect(r2sem.linhas.every((l: { flags: string }) => !l.flags)).toBe(true);
+    expect((await get('/api/relatorios/R8?ocorrencia=ROLETA_NAO_LIDA', admin)).json().linhas.every((l: { situacao: string }) => l.situacao.startsWith('Não lida'))).toBe(true);
+    // R3: motivo; R5: não abastecidos seguem o filtro de veículo; R6: situação
+    expect((await get(`/api/relatorios/R3?motivo=${motivoId}`, admin)).json().linhas.length).toBeGreaterThan(0);
+    expect((await get(`/api/relatorios/R3?motivo=${randomUUID()}`, admin)).json().linhas.length).toBe(0);
+    const r5 = (await get(`/api/relatorios/R5?veiculo=${vs[0].numero_ordem}`, admin)).json();
+    expect(r5.linhas.find((l: { abastecedor: string }) => l.abastecedor === 'Joana')).toBeUndefined();
+    const r6ok = (await get('/api/relatorios/R6?situacao=ok', admin)).json();
+    expect(r6ok.linhas.every((l: { situacao: string }) => l.situacao === 'OK')).toBe(true);
     const r3 = (await get('/api/relatorios/R3', admin)).json();
     expect(r3.linhas[0]).toMatchObject({ numero_ordem: '30102', situacao: 'NÃO ABASTECIDO', motivo: 'Manutenção', ciencia_por: 'Joana' });
     const csv = await get('/api/relatorios/R2?formato=csv', admin);

@@ -65,3 +65,32 @@ test('relatório impresso: folha própria com cabeçalho, período, destaques e 
   if (pdf) expect(pdf.byteLength).toBeGreaterThan(5000);
   await page.emulateMedia({ media: 'screen' });
 });
+
+/** Cada relatório mostra só os filtros que valem para os dados dele; Inconsistências filtra pelo tipo da ocorrência. */
+test('relatórios: filtros de acordo com cada relatório', async ({ page }) => {
+  await entrar(page, 'admin', 'admin123');
+  await garantirMovimento(page);
+  await page.goto('/relatorios');
+  await page.getByTestId('rel-R7').click();
+  const oc = page.getByTestId('rel-ocorrencia');
+  await expect(oc).toBeVisible();
+  await expect(oc.locator('option')).toContainText(['Todas', 'Roleta menor que a anterior', 'Salto grande na roleta', 'Roleta não lida']);
+  await expect(page.getByText('Tipo de ocorrência')).toBeVisible();
+  const resp = page.waitForResponse((r) => r.url().includes('/api/relatorios/R7') && r.url().includes('ocorrencia=ROLETA_NAO_LIDA'));
+  await oc.selectOption('ROLETA_NAO_LIDA');
+  await resp;
+  expect(await page.getByTestId('exportar-xlsx').getAttribute('href')).toContain('ocorrencia=ROLETA_NAO_LIDA');
+
+  await page.getByTestId('rel-R3').click();
+  await expect(page.getByTestId('rel-ocorrencia')).toHaveCount(0);
+  await expect(page.getByTestId('rel-motivo')).toBeVisible();
+  await expect(page.locator('label', { has: page.getByTestId('rel-usuario') })).toContainText('Marcado por');
+  expect(await page.getByTestId('exportar-xlsx').getAttribute('href')).not.toContain('ocorrencia=');
+
+  await page.getByTestId('rel-R6').click();
+  await expect(page.getByTestId('rel-situacao')).toBeVisible();
+  await expect(page.getByTestId('rel-usuario')).toHaveCount(0);
+
+  await page.getByTestId('rel-R8').click();
+  await expect(page.getByTestId('rel-tipo').locator('option')).toHaveCount(3);
+});

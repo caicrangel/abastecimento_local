@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CabecalhoPagina, TituloSecao } from '../components/Pagina';
 import { useQuery } from '@tanstack/react-query';
-import { formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, formatPct, somarDias } from '@cbh/shared';
+import { FLAG_LABEL, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, formatPct, somarDias } from '@cbh/shared';
 import { api } from '../lib/api';
 import { useEstado } from '../lib/dados';
 import { IcDownload, IcImprimir } from '../components/Icones';
@@ -20,6 +20,28 @@ const RELS: [string, string, string][] = [
   ['R7', 'Inconsistências', 'Roleta menor, salto, diesel alto, não lida, corrigidos'],
   ['R8', 'Roleta / SBE', 'Leituras por veículo e dia, com Δ de passageiros'],
 ];
+const TIPOS: Record<string, string> = { ONIBUS: 'Ônibus', APOIO: 'Apoio', MAQUINA: 'Máquinas' };
+const SITUACOES_AT: Record<string, string> = { critico: 'Crítico', atencao: 'Atenção', ok: 'OK' };
+const OCORRENCIA_EXTRA: Record<string, string> = { COM: 'Com alerta', SEM: 'Sem alerta' };
+const rotuloOcorrencia = (o: string) => OCORRENCIA_EXTRA[o] ?? FLAG_LABEL[o as keyof typeof FLAG_LABEL] ?? o;
+const TODAS_OCORRENCIAS = ['ROLETA_MENOR', 'SALTO_ROLETA', 'ROLETA_NAO_LIDA', 'DIESEL_ALTO', 'EDITADO'];
+
+/**
+ * Filtros que valem para cada relatório (conferidos com os dados que ele mostra).
+ * usuario: rótulo do filtro de pessoa — quem lançou (R2/R5), quem marcou o não abastecido (R3), quem gerou a ocorrência (R7).
+ * R8 só traz veículos com roleta, então não oferece "Máquinas".
+ */
+const FILTROS: Record<string, { tipos: string[]; usuario?: string; ocorrencias?: string[]; rotuloOcorrencia?: string; motivo?: boolean; situacaoAT?: boolean }> = {
+  R1: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'] },
+  R2: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'], usuario: 'Abastecedor', ocorrencias: ['COM', 'SEM', ...TODAS_OCORRENCIAS], rotuloOcorrencia: 'Alertas' },
+  R3: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'], usuario: 'Marcado por', motivo: true },
+  R4: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'] },
+  R5: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'], usuario: 'Abastecedor' },
+  R6: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'], situacaoAT: true },
+  R7: { tipos: ['ONIBUS', 'APOIO', 'MAQUINA'], usuario: 'Usuário', ocorrencias: TODAS_OCORRENCIAS, rotuloOcorrencia: 'Tipo de ocorrência' },
+  R8: { tipos: ['ONIBUS', 'APOIO'], usuario: undefined, ocorrencias: ['COM', 'SEM', 'ROLETA_MENOR', 'SALTO_ROLETA', 'ROLETA_NAO_LIDA'], rotuloOcorrencia: 'Observações' },
+};
+
 const PERIODOS = [
   ['mov', 'Movimento atual'],
   ['7', '7 dias'],
@@ -55,6 +77,12 @@ export function Relatorios() {
   const [veiculo, setVeiculo] = useState('');
   const [tipo, setTipo] = useState('');
   const [usuario, setUsuario] = useState('');
+  const [ocorrencia, setOcorrencia] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [situacaoAT, setSituacaoAT] = useState('');
+  const motivos = useQuery({ queryKey: ['motivos-rel'], queryFn: () => api<{ id: string; descricao: string; ativo?: boolean }[]>('/api/motivos?todos=1') });
+  // cada relatório mostra só os filtros que se aplicam aos dados que ele exibe
+  const F = FILTROS[cod];
   const [layout, setLayout] = useState<'padrao' | 'planilha'>('padrao');
   const usuarios = useQuery({ queryKey: ['usuarios-nomes'], queryFn: () => api<{ id: string; nome: string }[]>('/api/usuarios/nomes') });
 
@@ -67,12 +95,16 @@ export function Relatorios() {
 
   const qs = useMemo(() => {
     const p = new URLSearchParams({ de: intervalo.de, ate: intervalo.ate });
+    const F = FILTROS[cod];
     if (veiculo.trim()) p.set('veiculo', veiculo.trim());
-    if (tipo) p.set('tipo', tipo);
-    if (usuario) p.set('usuario', usuario);
+    if (tipo && F.tipos.includes(tipo)) p.set('tipo', tipo);
+    if (F.usuario && usuario) p.set('usuario', usuario);
+    if (F.ocorrencias && ocorrencia && F.ocorrencias.includes(ocorrencia)) p.set('ocorrencia', ocorrencia);
+    if (F.motivo && motivo) p.set('motivo', motivo);
+    if (F.situacaoAT && situacaoAT) p.set('situacao', situacaoAT);
     if (cod === 'R2') p.set('layout', layout);
     return p.toString();
-  }, [intervalo, veiculo, tipo, usuario, layout, cod]);
+  }, [intervalo, veiculo, tipo, usuario, ocorrencia, motivo, situacaoAT, layout, cod]);
 
   const q = useQuery({ queryKey: ['rel', cod, qs], queryFn: () => api<Rel>(`/api/relatorios/${cod}?${qs}`) });
   const r = q.data;
@@ -80,8 +112,11 @@ export function Relatorios() {
   const [, nomeRel, descRel] = RELS.find(([c]) => c === cod)!;
   const filtrosImpressao: [string, string][] = [
     ...(veiculo.trim() ? [['Nº de ordem', veiculo.trim()] as [string, string]] : []),
-    ...(tipo ? [['Tipo', { ONIBUS: 'Ônibus', APOIO: 'Apoio', MAQUINA: 'Máquinas' }[tipo] ?? tipo] as [string, string]] : []),
-    ...(usuario ? [['Abastecedor', usuarios.data?.find((u) => u.id === usuario)?.nome ?? '—'] as [string, string]] : []),
+    ...(F.ocorrencias && ocorrencia && F.ocorrencias.includes(ocorrencia) ? [[F.rotuloOcorrencia ?? 'Ocorrência', rotuloOcorrencia(ocorrencia)] as [string, string]] : []),
+    ...(F.motivo && motivo ? [['Motivo', motivos.data?.find((m) => m.id === motivo)?.descricao ?? '—'] as [string, string]] : []),
+    ...(F.situacaoAT && situacaoAT ? [['Situação', SITUACOES_AT[situacaoAT] ?? situacaoAT] as [string, string]] : []),
+    ...(tipo && F.tipos.includes(tipo) ? [['Tipo de veículo', TIPOS[tipo] ?? tipo] as [string, string]] : []),
+    ...(F.usuario && usuario ? [[F.usuario, usuarios.data?.find((u) => u.id === usuario)?.nome ?? '—'] as [string, string]] : []),
     ...(cod === 'R2' && layout === 'planilha' ? [['Colunas', 'layout da planilha'] as [string, string]] : []),
   ];
 
@@ -139,14 +174,39 @@ export function Relatorios() {
                 </>
               )}
               <label className="filtro"><span>Nº de ordem</span><input className="input" inputMode="numeric" placeholder="Todos" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} /></label>
-              <label className="filtro"><span>Tipo</span>
-                <select className="input" value={tipo} onChange={(e) => setTipo(e.target.value)}>
-                  <option value="">Todos</option><option value="ONIBUS">Ônibus</option><option value="APOIO">Apoio</option><option value="MAQUINA">Máquinas</option>
+              <label className="filtro"><span>Tipo de veículo</span>
+                <select className="input" value={F.tipos.includes(tipo) ? tipo : ''} onChange={(e) => setTipo(e.target.value)} data-testid="rel-tipo">
+                  <option value="">Todos</option>
+                  {F.tipos.map((t) => <option key={t} value={t}>{TIPOS[t]}</option>)}
                 </select>
               </label>
-              {['R2', 'R3', 'R5', 'R7'].includes(cod) && (
-                <label className="filtro"><span>Abastecedor</span>
-                  <select className="input" value={usuario} onChange={(e) => setUsuario(e.target.value)}>
+              {F.ocorrencias && (
+                <label className="filtro"><span>{F.rotuloOcorrencia ?? 'Ocorrência'}</span>
+                  <select className="input" value={F.ocorrencias.includes(ocorrencia) ? ocorrencia : ''} onChange={(e) => setOcorrencia(e.target.value)} data-testid="rel-ocorrencia">
+                    <option value="">Todas</option>
+                    {F.ocorrencias.map((o) => <option key={o} value={o}>{rotuloOcorrencia(o)}</option>)}
+                  </select>
+                </label>
+              )}
+              {F.motivo && (
+                <label className="filtro"><span>Motivo</span>
+                  <select className="input" value={motivo} onChange={(e) => setMotivo(e.target.value)} data-testid="rel-motivo">
+                    <option value="">Todos</option>
+                    {motivos.data?.map((m) => <option key={m.id} value={m.id}>{m.descricao}{m.ativo === false ? ' (inativo)' : ''}</option>)}
+                  </select>
+                </label>
+              )}
+              {F.situacaoAT && (
+                <label className="filtro"><span>Situação</span>
+                  <select className="input" value={situacaoAT} onChange={(e) => setSituacaoAT(e.target.value)} data-testid="rel-situacao">
+                    <option value="">Todas</option>
+                    {Object.entries(SITUACOES_AT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                  </select>
+                </label>
+              )}
+              {F.usuario && (
+                <label className="filtro"><span>{F.usuario}</span>
+                  <select className="input" value={usuario} onChange={(e) => setUsuario(e.target.value)} data-testid="rel-usuario">
                     <option value="">Todos</option>
                     {usuarios.data?.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
                   </select>

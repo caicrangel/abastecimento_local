@@ -56,6 +56,12 @@ const filtrosSchema = z.object({
   veiculo: z.string().optional(),
   tipo: z.enum(['ONIBUS', 'APOIO', 'MAQUINA']).optional(),
   usuario: z.string().uuid().optional(),
+  // R2, R7 e R8: tipo da ocorrência (alerta); COM/SEM = com ou sem qualquer alerta (R2 e R8)
+  ocorrencia: z.enum(['ROLETA_MENOR', 'SALTO_ROLETA', 'ROLETA_NAO_LIDA', 'DIESEL_ALTO', 'EDITADO', 'COM', 'SEM']).optional(),
+  // R3: motivo do não abastecimento
+  motivo: z.string().uuid().optional(),
+  // R6: situação da AT
+  situacao: z.enum(['critico', 'atencao', 'ok']).optional(),
   layout: z.enum(['padrao', 'planilha']).optional(),
   formato: z.enum(['json', 'csv', 'xlsx']).default('json'),
 });
@@ -85,6 +91,14 @@ export function colunasDinamicasR2(cfg: Config): { campo: string; titulo: string
       ...(pedeFotoExtra(c) ? [{ campo: `extra_foto_${c.id}`, titulo: c.tipo === 'foto' ? c.rotulo : `${c.rotulo} (foto)`, tipo: 'link' as TipoCol }] : []),
     ]),
   ];
+}
+
+/** A linha passa no filtro de ocorrência? (sem filtro, passa) */
+function passaOcorrencia(f: Filtros, flags: string[]) {
+  if (!f.ocorrencia) return true;
+  if (f.ocorrencia === 'COM') return flags.length > 0;
+  if (f.ocorrencia === 'SEM') return flags.length === 0;
+  return flags.includes(f.ocorrencia);
 }
 
 const flagTxt = (fs: string[]) => fs.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ');
@@ -181,7 +195,8 @@ async function r2(f: Filtros, base: string): Promise<Relatorio> {
   });
   const mvMap = new Map(mvs.map((m) => [`${m.movimento_id}|${m.veiculo_id}`, m]));
   const sisComFoto = CAMPOS_SISTEMA.filter((id) => id !== 'foto' && cfg.campos_sistema[id].exigir_foto);
-  const linhas = lista.map((a) => {
+  const filtrados = lista.filter((a) => passaOcorrencia(f, [...a.flags, ...(mvMap.get(`${a.movimento_id}|${a.veiculo_id}`)?.roleta_flags ?? [])]));
+  const linhas = filtrados.map((a) => {
     const mv = mvMap.get(`${a.movimento_id}|${a.veiculo_id}`);
     return {
       data_referencia: isoData(a.movimento.data_referencia),
@@ -261,7 +276,7 @@ async function historicoSituacoes(ate: string) {
 async function r3(f: Filtros): Promise<Relatorio> {
   const p = await periodo(f);
   const lista = await prisma.movimento_veiculos.findMany({
-    where: { situacao: 'NAO_ABASTECIDO', movimento: p.where, veiculo: filtroVeiculo(f), ...(f.usuario ? { ciencia_por: f.usuario } : {}) },
+    where: { situacao: 'NAO_ABASTECIDO', movimento: p.where, veiculo: filtroVeiculo(f), ...(f.usuario ? { ciencia_por: f.usuario } : {}), ...(f.motivo ? { motivo_id: f.motivo } : {}) },
     include: { veiculo: true, motivo: true, cientista: { select: { nome: true } }, movimento: { select: { data_referencia: true } } },
     orderBy: [{ movimento: { data_referencia: 'asc' } }],
   });
@@ -353,7 +368,7 @@ async function r5(f: Filtros): Promise<Relatorio> {
   const p = await periodo(f);
   const usuarios = await prisma.usuarios.findMany({ where: f.usuario ? { id: f.usuario } : {} });
   const ab = await prisma.abastecimentos.findMany({ where: { movimento: p.where, veiculo: filtroVeiculo(f) }, select: { usuario_id: true, movimento_id: true, diesel_l: true, arla_l: true, flags: true } });
-  const marc = await prisma.movimento_veiculos.groupBy({ by: ['ciencia_por'], where: { movimento: p.where, situacao: 'NAO_ABASTECIDO' }, _count: { _all: true } });
+  const marc = await prisma.movimento_veiculos.groupBy({ by: ['ciencia_por'], where: { movimento: p.where, situacao: 'NAO_ABASTECIDO', veiculo: filtroVeiculo(f) }, _count: { _all: true } });
   const linhas = usuarios
     .map((u) => {
       const meus = ab.filter((a) => a.usuario_id === u.id);
@@ -405,12 +420,14 @@ async function r6(f: Filtros): Promise<Relatorio> {
         ultimo: u,
         dias: dias,
         situacao: s === 'critico' ? 'Crítico' : s === 'atencao' ? 'Atenção' : 'OK',
+        _s: s,
         _ordem: ordem[s],
       };
     }),
   )
+    .filter((l) => !f.situacao || l._s === f.situacao)
     .sort((a, b) => a._ordem - b._ordem || (b.dias ?? 9999) - (a.dias ?? 9999))
-    .map(({ _ordem, ...l }) => l);
+    .map(({ _ordem, _s, ...l }) => l);
   return {
     codigo: 'R6',
     titulo: `${RELATORIOS.R6} — posição de ${hoje}`,
@@ -427,12 +444,14 @@ async function r6(f: Filtros): Promise<Relatorio> {
 
 async function r7(f: Filtros): Promise<Relatorio> {
   const p = await periodo(f);
+  // aqui toda linha já é uma ocorrência: COM/SEM não se aplicam
+  const so7 = f.ocorrencia === 'COM' || f.ocorrencia === 'SEM' ? undefined : f.ocorrencia;
   const mvs = await prisma.movimento_veiculos.findMany({
-    where: { movimento: p.where, veiculo: filtroVeiculo(f), roleta_flags: { isEmpty: false } },
+    where: { movimento: p.where, veiculo: filtroVeiculo(f), roleta_flags: so7 ? { has: so7 } : { isEmpty: false } },
     include: { veiculo: true, movimento: { select: { data_referencia: true } } },
   });
   const abs = await prisma.abastecimentos.findMany({
-    where: { movimento: p.where, veiculo: filtroVeiculo(f), flags: { isEmpty: false }, ...(f.usuario ? { usuario_id: f.usuario } : {}) },
+    where: { movimento: p.where, veiculo: filtroVeiculo(f), flags: so7 ? { has: so7 } : { isEmpty: false }, ...(f.usuario ? { usuario_id: f.usuario } : {}) },
     include: { veiculo: true, usuario: { select: { nome: true } }, movimento: { select: { data_referencia: true } } },
   });
   const nomes = new Map((await prisma.usuarios.findMany({ select: { id: true, nome: true } })).map((u) => [u.id, u.nome]));
@@ -440,6 +459,7 @@ async function r7(f: Filtros): Promise<Relatorio> {
   for (const m of mvs) {
     if (f.usuario && m.roleta_lida_por !== f.usuario) continue;
     for (const fl of m.roleta_flags) {
+      if (so7 && fl !== so7) continue;
       const detalhe =
         fl === 'ROLETA_NAO_LIDA'
           ? m.roleta_nao_lida_motivo
@@ -449,6 +469,7 @@ async function r7(f: Filtros): Promise<Relatorio> {
   }
   for (const a of abs) {
     for (const fl of a.flags) {
+      if (so7 && fl !== so7) continue;
       const detalhe = fl === 'DIESEL_ALTO' ? `Diesel ${num(a.diesel_l)} L de ${num(a.veiculo.tanque_diesel_l)} L` : fl === 'EDITADO' ? a.justificativa ?? 'Corrigido' : '';
       linhas.push({ data: isoData(a.movimento.data_referencia), numero_ordem: a.veiculo.numero_ordem, flag: FLAG_LABEL[fl as Flag] ?? fl, detalhe, usuario: a.usuario.nome });
     }
@@ -460,7 +481,7 @@ async function r7(f: Filtros): Promise<Relatorio> {
     colunas: [
       { campo: 'data', titulo: 'Data', tipo: 'data' },
       { campo: 'numero_ordem', titulo: 'Nº ordem', tipo: 'texto' },
-      { campo: 'flag', titulo: 'Tipo', tipo: 'texto' },
+      { campo: 'flag', titulo: 'Ocorrência', tipo: 'texto' },
       { campo: 'detalhe', titulo: 'Detalhe', tipo: 'texto' },
       { campo: 'usuario', titulo: 'Usuário', tipo: 'texto' },
     ],
@@ -490,6 +511,7 @@ async function r8(f: Filtros, base: string): Promise<Relatorio> {
     }
   }
   const linhas = mvs
+    .filter((m) => passaOcorrencia(f, m.roleta_flags))
     .map((m) => ({
       numero_ordem: m.veiculo.numero_ordem,
       data: isoData(m.movimento.data_referencia)!,
