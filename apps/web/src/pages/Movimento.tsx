@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { dataLocalISO, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, somarDias } from '@cbh/shared';
+import { dataLocalISO, FLAG_LABEL, TIPO_LABEL, TIPOS_VEICULO, type Flag, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, somarDias } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { EstadoAtual, ItemQuadro, ResumoMovimento, ResumoQuadro } from '../lib/tipos';
 import { AcoesVeiculo } from '../components/AcoesVeiculo';
 import { DetalheAbastecimento } from '../components/DetalheAbastecimento';
-import { IcBomba, IcCheck, IcDesfazer, IcDownload, IcLixo, IcSeta } from '../components/Icones';
+import { IcBomba, IcCheck, IcDesfazer, IcDownload, IcLixo, IcSeta, IcX } from '../components/Icones';
 import { CabecalhoPagina } from '../components/Pagina';
 import { Sheet } from '../components/Sheet';
 import { useToast } from '../components/Toast';
@@ -228,6 +228,33 @@ function DetalheMovimento({ selId }: { selId: string }) {
   const abaAtual: Aba = aba ?? (m?.status === 'FECHADO' ? 'ABASTECIDO' : 'PENDENTE');
   const itens = useMemo(() => det.data?.quadro.itens ?? [], [det.data]);
   const porAba = (s: Aba) => itens.filter((i) => i.situacao === s && (i.na_lista || s === 'ABASTECIDO'));
+  // ---- filtros da tabela (valem para a aba aberta; as setas do detalhe seguem a lista filtrada)
+  const [fNum, setFNum] = useState('');
+  const [fTipo, setFTipo] = useState('');
+  const [fPessoa, setFPessoa] = useState('');
+  const [fAlerta, setFAlerta] = useState('');
+  const [fMotivo, setFMotivo] = useState('');
+  const [ordem, setOrdem] = useState<'numero' | 'hora' | 'diesel'>('numero');
+  const pessoaDe = (i: ItemQuadro) => (i.situacao === 'NAO_ABASTECIDO' ? i.ciencia_por_nome : i.abastecedor) ?? '';
+  const filtrosAtivos = [fNum, fTipo, fPessoa, fAlerta, fMotivo].filter(Boolean).length;
+  const limparFiltros = () => { setFNum(''); setFTipo(''); setFPessoa(''); setFAlerta(''); setFMotivo(''); };
+  const lista = (s: Aba) => {
+    const busca = fNum.trim();
+    const out = porAba(s).filter(
+      (i) =>
+        (!busca || i.numero_ordem.includes(busca)) &&
+        (!fTipo || i.tipo === fTipo) &&
+        (!fPessoa || s === 'PENDENTE' || pessoaDe(i) === fPessoa) &&
+        (!fAlerta || s !== 'ABASTECIDO' || (fAlerta === 'com' ? !!i.flags?.length : fAlerta === 'sem' ? !i.flags?.length : !!i.flags?.includes(fAlerta))) &&
+        (!fMotivo || s !== 'NAO_ABASTECIDO' || i.motivo === fMotivo),
+    );
+    if (ordem === 'hora') {
+      const h = (i: ItemQuadro) => (s === 'NAO_ABASTECIDO' ? i.ciencia_em : i.hora) ?? '';
+      return [...out].sort((a, b) => h(a).localeCompare(h(b)));
+    }
+    if (ordem === 'diesel' && s === 'ABASTECIDO') return [...out].sort((a, b) => (b.diesel_l ?? -1) - (a.diesel_l ?? -1));
+    return out;
+  };
   const aberto = m?.status === 'ABERTO';
   const r = det.data?.quadro.resumo;
   const estadoParaFechar: EstadoAtual | null = det.data && m ? { agora: '', data_referencia_atual: m.data_referencia, movimento: m, pode_abrir: false, ultimo: null, quadro: det.data.quadro } : null;
@@ -304,12 +331,26 @@ function DetalheMovimento({ selId }: { selId: string }) {
                 <a className="btn btn-ghost btn-sm" href={`/api/relatorios/R3?de=${m.data_referencia}&ate=${m.data_referencia}&formato=xlsx`} download><IcDownload tamanho={18} /> Não abastecidos</a>
               </div>
             </div>
+            <BarraFiltros
+              aba={abaAtual}
+              itens={porAba(abaAtual)}
+              pessoaDe={pessoaDe}
+              mostrando={lista(abaAtual).length}
+              fNum={fNum} setFNum={setFNum}
+              fTipo={fTipo} setFTipo={setFTipo}
+              fPessoa={fPessoa} setFPessoa={setFPessoa}
+              fAlerta={fAlerta} setFAlerta={setFAlerta}
+              fMotivo={fMotivo} setFMotivo={setFMotivo}
+              ordem={ordem} setOrdem={setOrdem}
+              ativos={filtrosAtivos}
+              limpar={limparFiltros}
+            />
             <div className="tabela-wrap">
             {abaAtual === 'PENDENTE' && (
               <table className="tabela tabela-cards">
                 <thead><tr><th>Nº</th><th>Modelo</th><th className="n">Tanque</th><th className="n">Última roleta</th><th></th></tr></thead>
                 <tbody>
-                  {porAba('PENDENTE').map((i) => (
+                  {lista('PENDENTE').map((i) => (
                     <tr key={i.veiculo_id}>
                       <td className="num cel-titulo">{i.numero_ordem}{i.diario_obrigatorio && <span className="pill pill-bad" title="Abastecimento diário obrigatório">diário</span>}</td>
                       <td data-rotulo="Modelo">{i.modelo}</td>
@@ -326,6 +367,7 @@ function DetalheMovimento({ selId }: { selId: string }) {
                     </tr>
                   ))}
                   {!porAba('PENDENTE').length && <tr><td colSpan={5} className="cel-largo text-ok font-semibold"><span className="inline-flex items-center gap-1.5"><IcCheck tamanho={18} /> Nenhum pendente.</span></td></tr>}
+                  {!!porAba('PENDENTE').length && !lista('PENDENTE').length && <SemResultado colSpan={5} limpar={limparFiltros} />}
                 </tbody>
               </table>
             )}
@@ -333,7 +375,7 @@ function DetalheMovimento({ selId }: { selId: string }) {
               <table className="tabela tabela-cards">
                 <thead><tr><th>Nº</th><th>Hora</th><th className="n">Diesel</th><th className="n">ARLA</th><th className="n">Roleta</th><th className="n">Pass.</th><th>Abastecedor</th><th>Alertas</th></tr></thead>
                 <tbody>
-                  {porAba('ABASTECIDO').map((i) => (
+                  {lista('ABASTECIDO').map((i) => (
                     <tr key={i.veiculo_id} className="clicavel" onClick={() => i.abastecimento_id && setDetalhe(i.abastecimento_id)}>
                       <td className="num cel-titulo">{i.numero_ordem}{!i.na_lista && <span className="pill pill-muted">fora da lista</span>}{i.flags?.length ? <span className="pill pill-warn tab:hidden">{i.flags.length} alerta(s)</span> : null}</td>
                       <td data-rotulo="Hora">{formatHoraBR(i.hora)}</td>
@@ -342,9 +384,10 @@ function DetalheMovimento({ selId }: { selId: string }) {
                       <td className="n" data-rotulo="Roleta">{i.roleta !== null && i.roleta !== undefined ? formatInteiro(i.roleta) : i.roleta_nao_lida_motivo ? 'não lida' : '—'}</td>
                       <td className="n" data-rotulo="Passageiros">{i.passageiros !== null && i.passageiros !== undefined ? formatInteiro(i.passageiros) : '—'}</td>
                       <td data-rotulo="Abastecedor">{i.abastecedor}</td>
-                      <td className="cel-vazia">{i.flags?.length ? <span className="pill pill-warn">{i.flags.length}</span> : ''}</td>
+                      <td className="cel-vazia">{i.flags?.length ? <span className="pill pill-warn" title={i.flags.map((f) => FLAG_LABEL[f as Flag] ?? f).join(', ')}>{i.flags.length}</span> : ''}</td>
                     </tr>
                   ))}
+                  {!lista('ABASTECIDO').length && <SemResultado colSpan={8} limpar={filtrosAtivos ? limparFiltros : undefined} />}
                 </tbody>
               </table>
             )}
@@ -352,7 +395,7 @@ function DetalheMovimento({ selId }: { selId: string }) {
               <table className="tabela tabela-cards">
                 <thead><tr><th>Nº</th><th>Motivo</th><th>Ciência</th><th>Hora</th><th className="n">Roleta</th><th></th></tr></thead>
                 <tbody>
-                  {porAba('NAO_ABASTECIDO').map((i) => (
+                  {lista('NAO_ABASTECIDO').map((i) => (
                     <tr key={i.veiculo_id}>
                       <td className="num cel-titulo">{i.numero_ordem}<span className="pill pill-bad">não abastecido</span></td>
                       <td className="cel-largo" data-rotulo="Motivo"><span>{i.motivo}{i.observacao ? <span className="sub">{i.observacao}</span> : null}</span></td>
@@ -369,6 +412,7 @@ function DetalheMovimento({ selId }: { selId: string }) {
                       </td>
                     </tr>
                   ))}
+                  {!lista('NAO_ABASTECIDO').length && <SemResultado colSpan={6} limpar={filtrosAtivos ? limparFiltros : undefined} />}
                 </tbody>
               </table>
             )}
@@ -382,8 +426,8 @@ function DetalheMovimento({ selId }: { selId: string }) {
         <DetalheAbastecimento
           id={detalhe}
           aoFechar={() => setDetalhe(null)}
-          // setas: passa pelos abastecidos na ordem da tabela
-          navegacao={{ ids: porAba('ABASTECIDO').flatMap((i) => (i.abastecimento_id ? [i.abastecimento_id] : [])), ir: setDetalhe }}
+          // setas: passa pelos abastecidos na ordem da tabela (com os filtros aplicados)
+          navegacao={{ ids: lista('ABASTECIDO').flatMap((i) => (i.abastecimento_id ? [i.abastecimento_id] : [])), ir: setDetalhe }}
         />
       )}
       {fechar && estadoParaFechar && (
@@ -416,5 +460,105 @@ function DetalheMovimento({ selId }: { selId: string }) {
         </form>
       </Sheet>
     </div>
+  );
+}
+
+/** Filtros da tabela do movimento: nº, tipo, abastecedor (ou quem marcou), alerta, motivo e ordem. */
+function BarraFiltros(p: {
+  aba: Aba;
+  itens: ItemQuadro[];
+  pessoaDe: (i: ItemQuadro) => string;
+  mostrando: number;
+  fNum: string; setFNum: (v: string) => void;
+  fTipo: string; setFTipo: (v: string) => void;
+  fPessoa: string; setFPessoa: (v: string) => void;
+  fAlerta: string; setFAlerta: (v: string) => void;
+  fMotivo: string; setFMotivo: (v: string) => void;
+  ordem: 'numero' | 'hora' | 'diesel'; setOrdem: (v: 'numero' | 'hora' | 'diesel') => void;
+  ativos: number;
+  limpar: () => void;
+}) {
+  const unicos = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const tipos = TIPOS_VEICULO.filter((t) => p.itens.some((i) => i.tipo === t));
+  const pessoas = unicos(p.itens.map(p.pessoaDe));
+  const flags = unicos(p.itens.flatMap((i) => i.flags ?? []));
+  const motivos = unicos(p.itens.map((i) => i.motivo));
+  return (
+    <div className="filtros-movimento" data-testid="filtros-movimento">
+      <label className="filtro">
+        <span>Nº de ordem</span>
+        <input className="input" inputMode="numeric" placeholder="Buscar" value={p.fNum} onChange={(e) => p.setFNum(e.target.value.replace(/\D/g, ''))} data-testid="filtro-numero" />
+      </label>
+      {tipos.length > 1 && (
+        <label className="filtro">
+          <span>Tipo</span>
+          <select className="input" value={p.fTipo} onChange={(e) => p.setFTipo(e.target.value)} data-testid="filtro-tipo">
+            <option value="">Todos</option>
+            {tipos.map((t) => <option key={t} value={t}>{TIPO_LABEL[t]}</option>)}
+          </select>
+        </label>
+      )}
+      {p.aba !== 'PENDENTE' && pessoas.length > 0 && (
+        <label className="filtro">
+          <span>{p.aba === 'ABASTECIDO' ? 'Abastecedor' : 'Marcado por'}</span>
+          <select className="input" value={p.fPessoa} onChange={(e) => p.setFPessoa(e.target.value)} data-testid="filtro-pessoa">
+            <option value="">Todos</option>
+            {pessoas.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      )}
+      {p.aba === 'ABASTECIDO' && (
+        <label className="filtro">
+          <span>Alertas</span>
+          <select className="input" value={p.fAlerta} onChange={(e) => p.setFAlerta(e.target.value)} data-testid="filtro-alerta">
+            <option value="">Todos</option>
+            <option value="com">Com alerta</option>
+            <option value="sem">Sem alerta</option>
+            {flags.map((f) => <option key={f} value={f}>{FLAG_LABEL[f as Flag] ?? f}</option>)}
+          </select>
+        </label>
+      )}
+      {p.aba === 'NAO_ABASTECIDO' && motivos.length > 0 && (
+        <label className="filtro">
+          <span>Motivo</span>
+          <select className="input" value={p.fMotivo} onChange={(e) => p.setFMotivo(e.target.value)} data-testid="filtro-motivo">
+            <option value="">Todos</option>
+            {motivos.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      )}
+      {p.aba !== 'PENDENTE' && (
+        <label className="filtro">
+          <span>Ordem</span>
+          <select className="input" value={p.ordem} onChange={(e) => p.setOrdem(e.target.value as 'numero' | 'hora' | 'diesel')} data-testid="filtro-ordem">
+            <option value="numero">Nº de ordem</option>
+            <option value="hora">Hora</option>
+            {p.aba === 'ABASTECIDO' && <option value="diesel">Maior diesel</option>}
+          </select>
+        </label>
+      )}
+      <div className="filtros-movimento-fim">
+        {p.ativos > 0 && (
+          <>
+            <span className="text-sm text-muted" data-testid="filtro-contagem"><b className="text-fg">{p.mostrando}</b> de {p.itens.length}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={p.limpar} data-testid="limpar-filtros"><IcX tamanho={16} /> Limpar</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SemResultado({ colSpan, limpar }: { colSpan: number; limpar?: () => void }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="cel-largo text-muted">
+        {limpar ? (
+          <span className="inline-flex flex-wrap items-center gap-2">Nenhum veículo com esses filtros. <button type="button" className="btn btn-ghost btn-sm" onClick={limpar}>Limpar filtros</button></span>
+        ) : (
+          'Nenhum veículo.'
+        )}
+      </td>
+    </tr>
   );
 }

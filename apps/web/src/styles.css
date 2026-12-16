@@ -273,6 +273,7 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
 .filtros-movimento .filtro { flex: 1 1 9.5rem; max-width: 15rem; }
 .filtros-movimento .filtro .input { min-height: 40px; padding-top: 0.35rem; padding-bottom: 0.35rem; }
 .filtros-movimento-fim { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; min-height: 40px; }
+.filtros-movimento-fim:empty { display: none; }
 @media (max-width: 699.98px) { .filtros-movimento .filtro { max-width: none; flex-basis: calc(50% - 0.4rem); } }
 
 /* ---------- Página: cabeçalho, seções e menus de seção */
