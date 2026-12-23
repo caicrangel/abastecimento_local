@@ -3,9 +3,10 @@ import { obterConfig } from '../lib/config';
 import { z } from 'zod';
 import { justificativaSchema, limitesFiltro, loteSchema, marcacaoSchema, RE_DATA_OU_DATAHORA, SITUACOES, temHora, pedeCampo } from '@cbh/shared';
 import { env } from '../env';
+import { rodizioDoMovimento } from '../services/rodizio';
 import { prisma } from '../db';
 import { erro } from '../lib/erros';
-import { dataDB, num } from '../lib/util';
+import { dataDB, isoData, num } from '../lib/util';
 import { usuarioDe } from '../plugins/auth';
 import {
   abrirMovimento,
@@ -158,6 +159,8 @@ export async function movimentosRotas(app: FastifyInstance) {
     const ultimos = await prisma.$queryRaw<{ veiculo_id: string; ultimo: Date }[]>`
       SELECT veiculo_id, max(registrado_em) AS ultimo FROM abastecimentos GROUP BY veiculo_id`;
     const ultimoMap = new Map(ultimos.map((u) => [u.veiculo_id, u.ultimo]));
+    // rodízio: campos pedidos para cada veículo neste movimento (dia dele ou atrasado)
+    const rod = await rodizioDoMovimento(cfg, isoData(m.data_referencia)!);
     return {
       movimento_id: m.id,
       veiculos: ordenarNumero(
@@ -179,6 +182,7 @@ export async function movimentosRotas(app: FastifyInstance) {
           ultima_roleta: leituras.get(v.id)?.roleta ?? null,
           ultima_roleta_data: leituras.get(v.id)?.data ?? null,
           ultimo_abastecimento: ultimoMap.get(v.id) ?? null,
+          rodizio: rod.get(v.id) ?? null,
         })),
       ),
     };

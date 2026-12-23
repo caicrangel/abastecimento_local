@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { alertasDoLancamento, chaveFotoSistema, pedeFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { aplicarRodizio, alertasDoLancamento, chaveFotoSistema, pedeFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -122,8 +122,10 @@ export function Lancar() {
   // campos extras de alguns dias da semana (ex.: água no sábado): vale o dia do movimento
   const diaMov = diaDaSemana(mov.data_referencia);
   // campos marcados para outros dias da semana ficam desligados hoje
-  const cfgDia = configDoDia(config, diaMov);
-  const avisos = veiculo ? alertasDoLancamento(config, veiculo, diaMov) : [];
+  // rodízio (ex.: água com a frota dividida pela semana): só os campos do dia deste veículo ou atrasados
+  const cfgVeic = aplicarRodizio(config, veiculo?.rodizio?.devidos, veiculo?.rodizio?.slots);
+  const cfgDia = configDoDia(cfgVeic, diaMov);
+  const avisos = veiculo ? alertasDoLancamento(cfgVeic, veiculo, diaMov) : [];
   const mostrarAviso = !!veiculo && avisos.length > 0 && avisoOk !== veiculo.veiculo_id;
 
   const escolher = (id: string | null) => {

@@ -39,6 +39,17 @@ export const campoExtraSchema = z
     alerta: z.string().trim().max(300).optional().default(''),
     /** Além da resposta, pede uma foto para comprovar (o tipo "Só foto" já é só a foto). */
     exigir_foto: z.boolean().optional().default(false),
+    /**
+     * Quando pedir: "dias" = nos dias da semana marcados, para todos os veículos;
+     * "rodizio" = cada veículo tem o seu dia dentro do ciclo (a frota dividida por igual), ignora dias_semana.
+     */
+    frequencia: z.enum(['dias', 'rodizio']).optional().default('dias'),
+    /** Rodízio: cada veículo uma vez a cada N dias (7 = semanal, um dia da semana por veículo). */
+    rodizio_ciclo: z.number().int().min(2).max(28).optional().default(7),
+    /** Rodízio: veículo que não passou no dia dele é pedido no próximo lançamento (atrasado). */
+    rodizio_repescagem: z.boolean().optional().default(true),
+    /** Rodízio: data (AAAA-MM-DD) em que começou; antes dela nada conta como atrasado. O servidor preenche. */
+    rodizio_inicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().default(null),
   })
   .refine((c) => c.tipo !== 'opcoes' || c.opcoes.length >= 2, { message: 'A lista precisa de pelo menos 2 opções', path: ['opcoes'] });
 export type CampoExtra = z.infer<typeof campoExtraSchema>;
@@ -94,7 +105,7 @@ export function camposDoVeiculo(campos: CampoExtra[], tipoVeiculo: string, diaSe
     (c) =>
       c.ativo &&
       (!c.tipos_veiculo.length || c.tipos_veiculo.includes(tipoVeiculo as never)) &&
-      (diaSemana === undefined || !c.dias_semana?.length || c.dias_semana.includes(diaSemana)),
+      (diaSemana === undefined || c.frequencia === 'rodizio' || !c.dias_semana?.length || c.dias_semana.includes(diaSemana)),
   );
 }
 

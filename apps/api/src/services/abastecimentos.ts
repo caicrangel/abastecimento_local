@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { arred1, CAMPOS_SISTEMA, camposSistemaComFoto, chaveFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { cfgDoVeiculo } from './rodizio';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
@@ -31,6 +32,8 @@ export async function serializarAbastecimento(id: string) {
     where: { movimento_id_veiculo_id: { movimento_id: a.movimento_id, veiculo_id: a.veiculo_id } },
   });
   const cfg = doDia(await obterConfig(), a.movimento);
+  // rodízio: o que este lançamento pede (dia do veículo, atrasado ou já respondido)
+  const { rodizio } = await cfgDoVeiculo(cfg, isoData(a.movimento.data_referencia)!, a.veiculo_id, respondidosDe(a));
   return {
     id: a.id,
     client_uuid: a.client_uuid,
@@ -68,7 +71,13 @@ export async function serializarAbastecimento(id: string) {
     movimentos_acumulados: mv?.movimentos_acumulados ?? null,
     roleta_nao_lida_motivo: mv?.roleta_nao_lida_motivo ?? null,
     a_concluir: mv && a.movimento.status === 'ABERTO' ? aConcluirDe(cfg, a.veiculo, a, mv) : [],
+    rodizio,
   };
+}
+
+/** Campos criados que o lançamento já respondeu (valor ou foto). */
+function respondidosDe(a: { extras: unknown; fotos_extras: unknown }) {
+  return [...Object.keys((a.extras ?? {}) as object), ...Object.keys(lerFotosExtras(a.fotos_extras))];
 }
 
 async function mensagemJaLancado(movimentoId: string, veiculoId: string) {
@@ -91,7 +100,8 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   // campos "pode concluir depois" aceitam ficar em branco agora (o veículo fica laranja até completar)
   const m = await exigirMovimentoAberto(prisma);
   // campos de outros dias da semana ficam desligados; vale o dia do movimento
-  const cfgBase = doDia(await obterConfig(), m);
+  // rodízio: campos que não são do dia do veículo (nem atrasados) ficam desligados
+  const { cfg: cfgBase } = await cfgDoVeiculo(doDia(await obterConfig(), m), isoData(m.data_referencia)!, e.veiculo_id);
   const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
   const cadastro = await prisma.veiculos.findUnique({ where: { id: e.veiculo_id } });
   if (!cadastro || !cadastro.ativo) throw erro(404, 'NAO_ENCONTRADO', 'Veículo não encontrado ou inativo.');
@@ -254,7 +264,7 @@ export async function corrigir(
     const bruto = await tx.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
     if (!bruto) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
     // vale o dia do movimento; os campos "pode concluir depois" continuam podendo ficar em branco (vira laranja)
-    const cfgBase = doDia(cfgGeral, bruto.movimento);
+    const { cfg: cfgBase } = await cfgDoVeiculo(doDia(cfgGeral, bruto.movimento), isoData(bruto.movimento.data_referencia)!, bruto.veiculo_id, respondidosDe(bruto), tx);
     const cfg = { ...cfgBase, campos_sistema: camposParaLancar(cfgBase.campos_sistema) };
     // vale o que o app pede hoje; o que já estava gravado (ex.: ARLA de antes de desligar o campo) é mantido
     const a = { ...bruto, veiculo: { ...comCamposEfetivos(cfg, bruto.veiculo) } };

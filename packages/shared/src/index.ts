@@ -9,5 +9,6 @@ export * from './rotulos';
 export * from './alertas';
 export * from './extras';
 export * from './campos';
+export * from './rodizio';
 export * from './config';
 export * from './schemas';

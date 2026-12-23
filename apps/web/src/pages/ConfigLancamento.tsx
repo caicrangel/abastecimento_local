@@ -4,10 +4,12 @@ import {
   type CampoExtra, type CampoSistema, type CampoSistemaId, type Config, type TipoCampoExtra, type TipoVeiculo,
 } from '@cbh/shared';
 import { Sheet } from '../components/Sheet';
+import { RodizioFrota } from '../components/RodizioFrota';
+import { useApp } from '../lib/contexto';
 import { IcDescer, IcLapis, IcLixo, IcMais, IcSubir } from '../components/Icones';
 import { Grupo, Liga, Linha, ListaEditavel, Numero, Opcoes, type Setter } from './Configuracoes';
 
-const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '', exigir_foto: false });
+const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '', exigir_foto: false, frequencia: 'dias', rodizio_ciclo: 7, rodizio_repescagem: true, rodizio_inicio: null });
 
 type Linha =
   | { chave: string; sistema: true; id: CampoSistemaId; c: CampoSistema }
@@ -103,7 +105,7 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
                       </span>
                     </td>
                     <td data-rotulo="Tipo de dado">{tipoDado}</td>
-                    <td data-rotulo="Pedir para">{textoTipos(l.c.tipos_veiculo)}<span className="sub">{[sufixoCadastro.replace(' · ', ''), l.c.dias_semana?.length ? `só ${textoDias(l.c.dias_semana)}` : '', l.c.alerta ? 'com alerta' : ''].filter(Boolean).join(' · ')}</span></td>
+                    <td data-rotulo="Pedir para">{textoTipos(l.c.tipos_veiculo)}<span className="sub">{[sufixoCadastro.replace(' · ', ''), !l.sistema && l.c.frequencia === 'rodizio' ? `rodízio ${(l.c.rodizio_ciclo ?? 7) === 7 ? 'semanal' : `de ${l.c.rodizio_ciclo} dias`}` : l.c.dias_semana?.length ? `só ${textoDias(l.c.dias_semana)}` : '', l.c.alerta ? 'com alerta' : ''].filter(Boolean).join(' · ')}</span></td>
                     <td data-rotulo="Preenchimento">{preench}</td>
                     <td data-rotulo="Ligado">
                       <label className="interruptor">
@@ -150,18 +152,18 @@ export function SecLancamento({ c, set }: { c: Config; set: Setter }) {
 }
 
 /** Dias da semana em que o campo é pedido e o alerta ao abrir o lançamento (campos do sistema e criados). */
-function DiasEAlerta({ dias, alerta, mudar }: { dias: number[]; alerta: string; mudar: (p: { dias_semana?: number[]; alerta?: string }) => void }) {
+function DiasEAlerta({ dias, alerta, mudar, semDias }: { dias: number[]; alerta: string; mudar: (p: { dias_semana?: number[]; alerta?: string }) => void; semDias?: boolean }) {
   return (
     <>
-      <div className="filtro"><span>Dias da semana</span>
+      {!semDias && <div className="filtro"><span>Dias da semana</span>
         <DiasSemana dias={dias} aoMudar={(d) => mudar({ dias_semana: d })} />
         <p className="text-xs text-muted">
           {dias.length ? <>Pedido só {textoDias(dias)}; nos outros dias o campo não aparece.</> : 'Pedido todos os dias.'} Vale o dia do movimento (o plantão que passa da meia-noite continua no dia em que começou).
         </p>
-      </div>
+      </div>}
       <label className="filtro"><span>Alerta ao abrir o lançamento (opcional)</span>
         <textarea className="input" rows={2} maxLength={300} value={alerta} placeholder="ex.: Confira a água do reservatório antes de abastecer." onChange={(e) => mudar({ alerta: e.target.value })} data-testid="cfg-campo-alerta" />
-        <span className="text-xs text-muted font-normal">Aparece numa janela quando o abastecedor abre o lançamento do veículo, nos dias em que o campo vale. Depois do OK, o lançamento segue normal.</span>
+        <span className="text-xs text-muted font-normal">Aparece numa janela quando o abastecedor abre o lançamento do veículo, {semDias ? 'quando o campo é pedido para ele' : 'nos dias em que o campo vale'}. Depois do OK, o lançamento segue normal.</span>
       </label>
     </>
   );
@@ -283,6 +285,53 @@ function EditarSistema({ id, campo, c, set, mudar }: { id: CampoSistemaId; campo
   );
 }
 
+const CICLOS: [number, string][] = [[7, '1 vez por semana'], [14, 'A cada 2 semanas'], [5, 'A cada 5 dias'], [10, 'A cada 10 dias']];
+
+/** Quando o campo criado é pedido: nos dias da semana (todos os veículos) ou em rodízio (cada veículo no seu dia). */
+function QuandoPedir({ c, mudar }: { c: CampoExtra; mudar: (p: Partial<CampoExtra>) => void }) {
+  const { config } = useApp();
+  const salvo = config.campos_extras.find((x) => x.id === c.id);
+  // a divisão vem do servidor: só aparece depois de salvar o rodízio (e com o mesmo ciclo)
+  const divisaoValida = salvo?.frequencia === 'rodizio' && salvo.ativo && salvo.rodizio_ciclo === c.rodizio_ciclo && c.frequencia === 'rodizio';
+  const [verDivisao, setVerDivisao] = useState(false);
+  const ciclo = c.rodizio_ciclo ?? 7;
+  return (
+    <div className="filtro" data-testid="cfg-extra-quando">
+      <span>Quando pedir</span>
+      <Opcoes
+        nome="Quando pedir"
+        valor={c.frequencia ?? 'dias'}
+        opcoes={[['dias', 'Nos dias da semana'], ['rodizio', 'Rodízio: frota dividida pelos dias']]}
+        aoMudar={(v) => mudar({ frequencia: v })}
+      />
+      {c.frequencia === 'rodizio' && (
+        <div className="flex flex-col gap-3 mt-1 rounded-[var(--r-sm)] border border-[var(--border)] p-3">
+          <p className="text-sm">
+            Cada veículo tem o <b>seu dia</b> e a frota é dividida por igual (também por tipo). Em {ciclo === 7 ? 'uma semana' : `${ciclo} dias`} todos passam pela conferência, sem pesar numa noite só.
+          </p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cada veículo">
+            {(CICLOS.some(([n]) => n === ciclo) ? CICLOS : [...CICLOS, [ciclo, `A cada ${ciclo} dias`] as [number, string]]).map(([n, t]) => (
+              <button key={n} type="button" role="radio" className="chip" aria-checked={ciclo === n} aria-pressed={ciclo === n} onClick={() => mudar({ rodizio_ciclo: n })} data-testid={`cfg-rodizio-ciclo-${n}`}>{t}</button>
+            ))}
+          </div>
+          <Liga
+            rotulo="Repescagem"
+            dica="Se o veículo não passar no dia dele (fora, manutenção, não abasteceu), o campo é pedido no próximo lançamento, como atrasado. Depois ele volta ao dia fixo."
+            valor={c.rodizio_repescagem !== false}
+            aoMudar={(v) => mudar({ rodizio_repescagem: v })}
+            testid="cfg-rodizio-repescagem"
+          />
+          {divisaoValida ? (
+            verDivisao ? <RodizioFrota campoId={c.id} /> : <button type="button" className="btn btn-soft self-start" onClick={() => setVerDivisao(true)} data-testid="cfg-rodizio-ver">Ver a divisão da frota</button>
+          ) : (
+            <p className="text-xs text-muted" data-testid="cfg-rodizio-salvar">Ao salvar, a frota é dividida e o rodízio começa no dia de hoje (ninguém começa atrasado). Depois dá para ver e ajustar o dia de cada veículo aqui.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar: (p: Partial<CampoExtra>) => void; aoExcluir: () => void }) {
   const numero = (t: string) => (t.trim() === '' ? null : Number(t.replace(',', '.')));
   return (
@@ -330,7 +379,8 @@ function EditarExtra({ campo: c, mudar, aoExcluir }: { campo: CampoExtra; mudar:
       <div className="filtro"><span>Pedir para</span>
         <PedirPara tipos={c.tipos_veiculo} aoMudar={(t) => mudar({ tipos_veiculo: t })} />
       </div>
-      <DiasEAlerta dias={c.dias_semana ?? []} alerta={c.alerta ?? ''} mudar={mudar} />
+      <QuandoPedir c={c} mudar={mudar} />
+      <DiasEAlerta dias={c.dias_semana ?? []} alerta={c.alerta ?? ''} mudar={mudar} semDias={c.frequencia === 'rodizio'} />
       <div className="grid gap-2 tab:grid-cols-2">
         <Liga rotulo="Obrigatório" valor={c.obrigatorio} aoMudar={(v) => mudar({ obrigatorio: v })} testid="cfg-extra-obrigatorio" />
         {c.tipo !== 'foto' && (

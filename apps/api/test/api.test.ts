@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { criarUsuario, criarVeiculos, entrar, fotoJpeg, lancar, limparBanco, multipart, novoApp, prisma } from './helpers';
 import { abrirMovimento } from '../src/services/movimentos';
 import { dataDB } from '../src/lib/util';
-import { diaDaSemana } from '@cbh/shared';
+import { diaDaSemana, slotDoDia, somarDias } from '@cbh/shared';
+import { invalidarConfig } from '../src/lib/config';
 
 let app: FastifyInstance;
 let admin: string;
@@ -840,6 +841,65 @@ describe('campo extra só em alguns dias da semana (com alerta)', () => {
     expect(ok.json().extras).toEqual({ agua: true });
     // dia inválido é recusado
     expect((await put([7])).statusCode).toBe(400);
+  });
+});
+
+describe('campo extra em rodízio (frota dividida pelos dias)', () => {
+  it('pede só no dia do veículo, cobra o atrasado no próximo lançamento e o admin muda o dia', async () => {
+    const vs = await criarVeiculos(14);
+    const mov = (await abrir()) as { id: string; data_referencia: string };
+    const data = mov.data_referencia;
+    const campo = { id: 'agua', rotulo: 'Conferir água', tipo: 'sim_nao', obrigatorio: true, ativo: true, tipos_veiculo: [], frequencia: 'rodizio', rodizio_ciclo: 7, dias_semana: [6] };
+    const put = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [campo] } });
+    expect(put.statusCode, put.body).toBe(200);
+    expect(put.json().config.campos_extras[0]).toMatchObject({ frequencia: 'rodizio', rodizio_inicio: expect.any(String) });
+    // 14 veículos em 7 dias: 2 por dia
+    const div = (await get('/api/rodizio/agua', admin)).json();
+    expect(div.dias.map((d: { total: number }) => d.total)).toEqual([2, 2, 2, 2, 2, 2, 2]);
+    expect(div.dias[6].nome).toBe('sábado');
+    const pend = (await get('/api/lancamento/pendentes', marcos)).json().veiculos as { veiculo_id: string; rodizio: { devidos: Record<string, string> } | null }[];
+    const doDia = pend.filter((p) => p.rodizio?.devidos.agua === 'dia');
+    expect(doDia).toHaveLength(2);
+    const fora = pend.find((p) => !p.rodizio?.devidos.agua)!;
+    // do dia: obrigatório; fora do dia: não é pedido nem gravado
+    expect((await lancar(app, marcos, { veiculo_id: doDia[0].veiculo_id, roleta: 1, arla_l: 0, diesel_l: 50 })).statusCode).toBe(400);
+    const ok = await lancar(app, marcos, { veiculo_id: doDia[0].veiculo_id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'sim' }) });
+    expect(ok.statusCode, ok.body).toBe(201);
+    expect(ok.json().extras).toEqual({ agua: true });
+    const nao = await lancar(app, marcos, { veiculo_id: fora.veiculo_id, roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'sim' }) });
+    expect(nao.statusCode, nao.body).toBe(201);
+    expect(nao.json().extras).toEqual({});
+    // no quadro: o que já respondeu sai; o outro do dia continua devendo
+    const quadro = (await get('/api/movimentos/atual', marcos)).json().quadro.itens as { veiculo_id: string; rodizio: unknown }[];
+    expect(quadro.find((i) => i.veiculo_id === doDia[0].veiculo_id)!.rodizio).toBeNull();
+    expect(quadro.find((i) => i.veiculo_id === doDia[1].veiculo_id)!.rodizio).toMatchObject({ devidos: { agua: 'dia' } });
+
+    // atrasado: o dia do veículo foi ontem, o rodízio já valia e ele não conferiu
+    const ontem = (slotDoDia(data, 7) + 6) % 7;
+    const atrasado = vs.find((v) => v.id !== fora.veiculo_id && !doDia.some((d) => d.veiculo_id === v.id))!;
+    await prisma.rodizio_veiculos.update({ where: { campo_id_veiculo_id: { campo_id: 'agua', veiculo_id: atrasado.id } }, data: { slot: ontem, atribuido_em: dataDB(somarDias(data, -20)) } });
+    const cfgRow = await prisma.configuracoes.findUniqueOrThrow({ where: { chave: 'campos_extras' } });
+    const campos = (cfgRow.valor as { rodizio_inicio: string }[]).map((c) => ({ ...c, rodizio_inicio: somarDias(data, -20) }));
+    await prisma.configuracoes.update({ where: { chave: 'campos_extras' }, data: { valor: campos } });
+    invalidarConfig();
+    const pend2 = (await get('/api/lancamento/pendentes', marcos)).json().veiculos as { veiculo_id: string; rodizio: { devidos: Record<string, string> } | null }[];
+    expect(pend2.find((p) => p.veiculo_id === atrasado.id)!.rodizio!.devidos.agua).toBe('atrasado');
+    const sit = (await get('/api/rodizio/agua', admin)).json().veiculos.find((v: { veiculo_id: string }) => v.veiculo_id === atrasado.id);
+    expect(sit.situacao).toBe('atrasado');
+    // admin muda o dia: conta a partir de hoje, sai do atraso
+    const mud = await patch(`/api/rodizio/agua/veiculos/${atrasado.id}`, admin, { slot: (slotDoDia(data, 7) + 2) % 7 });
+    expect(mud.statusCode, mud.body).toBe(200);
+    const pend3 = (await get('/api/lancamento/pendentes', marcos)).json().veiculos as { veiculo_id: string; rodizio: { devidos: Record<string, string> } | null }[];
+    expect(pend3.find((p) => p.veiculo_id === atrasado.id)!.rodizio?.devidos.agua).toBeUndefined();
+    expect((await patch(`/api/rodizio/agua/veiculos/${atrasado.id}`, admin, { slot: 7 })).statusCode).toBe(400);
+    expect((await patch(`/api/rodizio/agua/veiculos/${atrasado.id}`, marcos, { slot: 1 })).statusCode).toBe(403);
+    // redividir mantém o equilíbrio
+    expect((await post('/api/rodizio/agua/redistribuir', admin)).statusCode).toBe(200);
+    expect((await get('/api/rodizio/agua', admin)).json().dias.map((d: { total: number }) => d.total)).toEqual([2, 2, 2, 2, 2, 2, 2]);
+    // ciclo novo: frota redividida
+    const p14 = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [{ ...campo, rodizio_ciclo: 14 }] } });
+    expect(p14.statusCode, p14.body).toBe(200);
+    expect((await get('/api/rodizio/agua', admin)).json().dias).toHaveLength(14);
   });
 });
 

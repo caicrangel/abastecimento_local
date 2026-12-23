@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { chaveFotoSistema, diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
+import { aplicarRodizio, chaveFotoSistema, diaDaSemana, formatDataBR, formatDataHoraBR, formatHoraBR, formatInteiro, formatLitros, parseDecimalBR } from '@cbh/shared';
 import { api, mensagemErro } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -192,6 +192,8 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const cs = config.campos_sistema;
+  // rodízio: só os campos que o lançamento pede (dia do veículo, atrasado ou já respondidos)
+  const camposExtras = aplicarRodizio(config, a.rodizio?.devidos, a.rodizio?.slots).campos_extras;
   const usaDiesel = a.usa_diesel ?? true;
   const [diesel, setDiesel] = useState(a.diesel_l !== null ? String(a.diesel_l).replace('.', ',') : '');
   const [arla, setArla] = useState(a.arla_l !== null ? String(a.arla_l).replace('.', ',') : '');
@@ -200,7 +202,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
   const [erro, setErro] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: async () => {
-      const ex = checarExtrasForm(config.campos_extras, a.tipo, extras, diaDaSemana(a.data_referencia));
+      const ex = checarExtrasForm(camposExtras, a.tipo, extras, diaDaSemana(a.data_referencia));
       setErrosExtras(ex.erros);
       if (Object.keys(ex.erros).length) throw new Error(Object.values(ex.erros)[0]);
       const corpo: Record<string, unknown> = { justificativa: just || null, extras: ex.valores };
@@ -273,7 +275,7 @@ function Corrigir({ a, aoFim }: { a: Abastecimento; aoFim: () => void }) {
         {fotoUrl && <p className="campo-dica">A foto nova substitui a atual ao salvar.</p>}
       </div>
       <CamposExtras
-        campos={config.campos_extras}
+        campos={camposExtras}
         tipoVeiculo={a.tipo}
         diaSemana={diaDaSemana(a.data_referencia)}
         valores={extras}

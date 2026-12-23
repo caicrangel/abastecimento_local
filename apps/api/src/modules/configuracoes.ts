@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { configParcialSchema, configPublica, configSchema, mesclarConfig, motivoSchema, COLUNAS_R2, type Config } from '@cbh/shared';
 import type { Prisma } from '@prisma/client';
+import { garantirRodizio } from '../services/rodizio';
+import { hojeLocal } from '../services/movimentos';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { invalidarConfig, obterConfig, padraoConfig } from '../lib/config';
@@ -79,6 +81,20 @@ export async function configuracoesRotas(app: FastifyInstance) {
     const nova = configSchema.parse(mesclarConfig(atual, parcial as Partial<Config>));
     if (nova.at_dias_atencao > nova.at_dias_critico) throw erro(400, 'VALIDACAO', 'Dias de atenção (AT) deve ser menor ou igual ao crítico.');
     const chaves = Object.keys(parcial) as (keyof Config)[];
+    // rodízio: começa (sem atrasados) no dia em que é ligado ou em que o ciclo muda; aí a frota é redividida
+    const refazerRodizio: string[] = [];
+    if (chaves.includes('campos_extras')) {
+      const hoje = hojeLocal();
+      nova.campos_extras = nova.campos_extras.map((c) => {
+        const antes = atual.campos_extras.find((x) => x.id === c.id);
+        if (c.frequencia !== 'rodizio') return { ...c, rodizio_inicio: null };
+        const novo = !antes || antes.frequencia !== 'rodizio' || antes.rodizio_ciclo !== c.rodizio_ciclo;
+        if (novo) refazerRodizio.push(c.id);
+        return { ...c, rodizio_inicio: novo ? hoje : antes.rodizio_inicio ?? hoje };
+      });
+      // campos que saíram do rodízio (ou foram apagados) também perdem a divisão
+      for (const a of atual.campos_extras) if (a.frequencia === 'rodizio' && !nova.campos_extras.some((c) => c.id === a.id && c.frequencia === 'rodizio')) refazerRodizio.push(a.id);
+    }
     if (nova.aparencia.logo && !(await prisma.configuracoes.findUnique({ where: { chave: LOGO + nova.aparencia.logo }, select: { chave: true } }))) {
       throw erro(400, 'VALIDACAO', 'A logo não foi encontrada. Envie a imagem de novo.');
     }
@@ -87,6 +103,7 @@ export async function configuracoesRotas(app: FastifyInstance) {
       if (chaves.includes('aparencia')) {
         await tx.configuracoes.deleteMany({ where: { chave: { startsWith: LOGO, ...(nova.aparencia.logo ? { not: LOGO + nova.aparencia.logo } : {}) } } });
       }
+      if (refazerRodizio.length) await tx.rodizio_veiculos.deleteMany({ where: { campo_id: { in: refazerRodizio } } });
       for (const k of chaves) {
         const valor = nova[k] as unknown as Prisma.InputJsonValue;
         await tx.configuracoes.upsert({ where: { chave: k }, create: { chave: k, valor, atualizado_por: eu.id }, update: { valor, atualizado_por: eu.id } });
@@ -100,7 +117,9 @@ export async function configuracoesRotas(app: FastifyInstance) {
       });
     });
     invalidarConfig();
-    return { config: await obterConfig() };
+    const cfg = await obterConfig();
+    await garantirRodizio(cfg);
+    return { config: cfg };
   });
 
   app.post('/api/configuracoes/restaurar', admin, async (req) => {
@@ -108,6 +127,7 @@ export async function configuracoesRotas(app: FastifyInstance) {
     const { chaves } = z.object({ chaves: z.array(z.string()).min(1) }).parse(req.body);
     await prisma.configuracoes.deleteMany({ where: { chave: { in: chaves.filter((k) => !k.startsWith('_')) } } });
     if (chaves.includes('aparencia')) await prisma.configuracoes.deleteMany({ where: { chave: { startsWith: LOGO } } });
+    if (chaves.includes('campos_extras')) await prisma.rodizio_veiculos.deleteMany({});
     await auditar(prisma, { entidade: 'configuracao', acao: 'RESTAURAR_PADRAO', depois: { chaves }, usuario_id: eu.id });
     invalidarConfig();
     return { config: await obterConfig() };

@@ -17,6 +17,7 @@ import { abastecimentosRotas } from './modules/abastecimentos';
 import { dashboardRotas } from './modules/dashboard';
 import { relatoriosRotas } from './modules/relatorios';
 import { configuracoesRotas } from './modules/configuracoes';
+import { rodizioRotas } from './modules/rodizio';
 import { FOTO_MAX_BYTES } from './lib/fotos';
 import { prisma } from './db';
 
@@ -48,6 +49,7 @@ export async function construirApp(opts: { logger?: boolean } = {}) {
   await app.register(dashboardRotas);
   await app.register(relatoriosRotas);
   await app.register(configuracoesRotas);
+  await app.register(rodizioRotas);
 
   // Front (build do Vite) servido pelo próprio Fastify, com fallback para index.html
   const aqui = path.dirname(fileURLToPath(import.meta.url));

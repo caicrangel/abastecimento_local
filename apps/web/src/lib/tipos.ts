@@ -46,6 +46,13 @@ export interface ItemQuadro {
   ultima_roleta_data?: string | null;
   /** Campos obrigatórios deixados para concluir depois (veículo laranja). */
   a_concluir?: string[];
+  /** rodízio: campos que o veículo ainda deve neste movimento */
+  rodizio?: RodizioVeiculo | null;
+}
+
+export interface RodizioVeiculo {
+  devidos: Record<string, 'dia' | 'atrasado'>;
+  slots: Record<string, number>;
 }
 
 export interface ResumoQuadro {
@@ -111,6 +118,8 @@ export interface VeiculoPendente {
   ultima_roleta: number | null;
   ultima_roleta_data: string | null;
   ultimo_abastecimento: string | null;
+  /** rodízio: campos pedidos hoje para o veículo (dia dele ou atrasado) e o dia de cada um */
+  rodizio?: RodizioVeiculo | null;
 }
 
 export interface Abastecimento {
@@ -144,6 +153,7 @@ export interface Abastecimento {
   movimentos_acumulados: number | null;
   roleta_nao_lida_motivo: string | null;
   a_concluir?: string[];
+  rodizio?: RodizioVeiculo | null;
   /** campos extras com foto disponível */
   fotos_extras?: string[];
   historico?: { acao: string; em: string; antes: Record<string, unknown> | null; depois: Record<string, unknown> | null; justificativa: string | null; usuario: string | null }[];

@@ -286,11 +286,29 @@ textarea.input { padding: 0.7rem 0.9rem; min-height: 90px; }
 .alertas-ab-grupo.nivel-bad { --nivel: var(--bad); }
 .alertas-ab-grupo.nivel-warn { --nivel: var(--warn); }
 .alertas-ab-grupo.nivel-conc { --nivel: var(--conc); }
+.alertas-ab-grupo.nivel-info, .alertas-ab-pilula.nivel-info { --nivel: color-mix(in srgb, var(--accent) 80%, var(--fg)); }
 .alertas-ab-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
 .alertas-ab-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.15rem; }
 .alertas-ab-chip { display: inline-flex; align-items: baseline; gap: 0.4rem; min-height: 40px; padding: 0.3rem 0.7rem; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--nivel) 45%, var(--border)); background: color-mix(in srgb, var(--nivel) 8%, var(--surface)); font-size: 1.05rem; }
 .alertas-ab-chip:hover { background: color-mix(in srgb, var(--nivel) 16%, var(--surface)); }
 .alertas-ab-chip:focus-visible { outline: 2px solid var(--nivel); outline-offset: 2px; }
+
+/* rodízio: a frota dividida pelos dias (Configurações → Lançamento) */
+.rodizio { display: flex; flex-direction: column; gap: 0.75rem; }
+.rodizio-resumo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.rodizio-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.6rem 0.75rem; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.rodizio-dias { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.rodizio-dia { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; background: var(--surface); }
+.rodizio-dia.hoje { border-color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+.rodizio-dia header { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; }
+.rodizio-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.rodizio-chip { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 0.9rem; min-height: 32px; min-width: 3.2rem; padding: 0 0.45rem; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); }
+.rodizio-chip[aria-pressed="true"] { outline: 2px solid var(--fg); outline-offset: 1px; }
+.rodizio-chip.s-feito, .rodizio-ponto.s-feito { background: color-mix(in srgb, var(--ok) 20%, var(--surface)); border-color: var(--ok); }
+.rodizio-chip.s-hoje, .rodizio-ponto.s-hoje { background: color-mix(in srgb, var(--accent) 25%, var(--surface)); border-color: var(--accent); }
+.rodizio-chip.s-atrasado, .rodizio-ponto.s-atrasado { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); border-color: var(--bad); color: var(--bad); }
+.rodizio-ponto { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px; border: 1px solid var(--border); background: var(--surface-2); vertical-align: -0.15rem; margin: 0 0.2rem 0 0.5rem; }
+.rodizio-ponto:first-child { margin-left: 0; }
 
 /* filtros da tabela do movimento */
 .filtros-movimento { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.75rem; padding: 0.75rem var(--pad); border-bottom: 1px solid var(--border); background: var(--surface-2); }

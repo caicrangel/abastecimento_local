@@ -195,7 +195,9 @@ export function camposAConcluir(cfg: CfgCampos, v: VeiculoCampos, d: DadosGravad
 }
 
 /** O campo vale no dia (vazio = todos os dias). */
-export function valeNoDia(c: { dias_semana?: number[] }, diaSemana: number): boolean {
+export function valeNoDia(c: { dias_semana?: number[]; frequencia?: string }, diaSemana: number): boolean {
+  // rodízio: o dia é de cada veículo (aplicarRodizio decide)
+  if (c.frequencia === 'rodizio') return true;
   return !c.dias_semana?.length || c.dias_semana.includes(diaSemana);
 }
 

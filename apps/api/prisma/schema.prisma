@@ -83,6 +83,7 @@ model veiculos {
 
   movimentos     movimento_veiculos[]
   abastecimentos abastecimentos[]
+  rodizios       rodizio_veiculos[]
 }
 
 model movimentos {
@@ -197,4 +198,17 @@ model configuracoes {
   valor          Json
   atualizado_em  DateTime @default(now()) @updatedAt @db.Timestamptz(6)
   atualizado_por String?  @db.Uuid
+}
+
+/// Rodízio de um campo criado: o dia (slot do ciclo) de cada veículo. campo_id = id do campo em configuracoes.
+model rodizio_veiculos {
+  campo_id     String
+  veiculo_id   String   @db.Uuid
+  slot         Int
+  /// quando o veículo entrou no rodízio (antes disso nada conta como atrasado)
+  atribuido_em DateTime @db.Date
+  veiculo      veiculos @relation(fields: [veiculo_id], references: [id], onDelete: Cascade)
+
+  @@id([campo_id, veiculo_id])
+  @@index([veiculo_id])
 }
