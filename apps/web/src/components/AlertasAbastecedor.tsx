@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { formatInteiro } from '@cbh/shared';
 import type { ItemQuadro } from '../lib/tipos';
-import { useApp } from '../lib/contexto';
 import { IcAlerta, IcCheck, IcDescer, IcSubir } from './Icones';
 
 type Nivel = 'bad' | 'conc' | 'warn' | 'info';
@@ -104,32 +103,14 @@ export function AlertasAbastecedor({ itens, usuarioId, aoAbrir }: { itens: ItemQ
   };
   const meu = (i: ItemQuadro) => !!usuarioId && (i.abastecedor_id === usuarioId || i.ciencia_por === usuarioId);
 
-  // rodízio (ex.: conferir água com a frota dividida pela semana): quem ainda deve hoje, atrasados primeiro
-  const { config } = useApp();
-  const gruposRodizio = useMemo<Grupo[]>(
-    () =>
-      config.campos_extras
-        .filter((c) => c.ativo && c.frequencia === 'rodizio')
-        .map((c) => ({
-          id: `rodizio-${c.id}`,
-          nivel: 'info' as const,
-          titulo: `${c.rotulo}: veículos de hoje`,
-          curto: c.rotulo,
-          dica: c.rodizio_repescagem !== false ? 'Rodízio: pedido no lançamento destes veículos. Os atrasados não passaram no dia deles.' : 'Rodízio: pedido no lançamento destes veículos.',
-          geral: true,
-          testa: (i: ItemQuadro) => i.situacao === 'PENDENTE' && !!i.rodizio?.devidos[c.id],
-          detalhe: (i: ItemQuadro) => (i.rodizio?.devidos[c.id] === 'atrasado' ? 'atrasado' : null),
-        })),
-    [config.campos_extras],
-  );
   const grupos = useMemo(
     () =>
-      [...GRUPOS.slice(0, 3), ...gruposRodizio, ...GRUPOS.slice(3)].map((g) => ({
+      GRUPOS.map((g) => ({
         g,
         // atrasados primeiro (rodízio)
         todos: itens.filter(g.testa).sort((a, b) => Number(g.detalhe?.(b) === 'atrasado') - Number(g.detalhe?.(a) === 'atrasado')),
       })).map((x) => ({ ...x, meus: x.g.geral ? x.todos : x.todos.filter(meu) })),
-    [itens, usuarioId, gruposRodizio], // eslint-disable-line react-hooks/exhaustive-deps
+    [itens, usuarioId], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const lista = grupos.map((x) => ({ g: x.g, itens: visao === 'meus' ? x.meus : x.todos })).filter((x) => x.itens.length);
   const nMeus = grupos.reduce((s, x) => s + x.meus.length, 0);

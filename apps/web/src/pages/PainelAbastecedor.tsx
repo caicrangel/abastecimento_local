@@ -123,7 +123,14 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
   const mov = e.movimento!;
   const aberto = mov.status === 'ABERTO';
   const itensTodos = e.quadro?.itens ?? [];
-  const itens = useMemo(() => itensTodos.filter((i) => i.na_lista || config.aparencia.mostrar_maquinas_no_quadro), [itensTodos, config.aparencia.mostrar_maquinas_no_quadro]);
+  const itensQuadro = useMemo(() => itensTodos.filter((i) => i.na_lista || config.aparencia.mostrar_maquinas_no_quadro), [itensTodos, config.aparencia.mostrar_maquinas_no_quadro]);
+  // rodízio (ex.: conferir água): os veículos pendentes de hoje saem da grade e ficam destacados em cima;
+  // depois de lançados (ou marcados) voltam para a grade
+  const camposRodizio = useMemo(() => config.campos_extras.filter((c) => c.ativo && c.frequencia === 'rodizio'), [config.campos_extras]);
+  const deveRodizio = (i: ItemQuadro) => i.situacao === 'PENDENTE' && camposRodizio.some((c) => i.rodizio?.devidos[c.id]);
+  const doRodizio = aberto ? itensQuadro.filter(deveRodizio) : [];
+  const itens = doRodizio.length ? itensQuadro.filter((i) => !doRodizio.includes(i)) : itensQuadro;
+  const atrasados = doRodizio.filter((i) => camposRodizio.some((c) => i.rodizio?.devidos[c.id] === 'atrasado'));
   const r = e.quadro!.resumo;
   const [ativo, setAtivo] = useState<ItemQuadro | null>(null);
   const [iniciarNao, setIniciarNao] = useState(false);
@@ -214,6 +221,29 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
 
       {aberto && !selecionando && (
         <AlertasAbastecedor itens={itensTodos} usuarioId={usuario?.id ?? null} aoAbrir={(i) => { setIniciarNao(false); setAtivo(i); }} />
+      )}
+
+      {doRodizio.length > 0 && (
+        <section className="card card-pad !p-2.5 tab:!p-[var(--pad)] quadro-rodizio" data-testid="quadro-rodizio" aria-label="Veículos do rodízio de hoje">
+          <div className="quadro-rodizio-topo">
+            <h2 className="font-bold">{camposRodizio.map((c) => c.rotulo).join(' · ')}: veículos de hoje <span className="num text-muted">{doRodizio.length}</span></h2>
+            <p className="text-sm text-muted">Abasteça e confira. Depois de lançados, voltam para o quadro.</p>
+            {atrasados.length > 0 && (
+              <p className="text-sm text-bad font-semibold" data-testid="rodizio-atrasados-painel">
+                Atrasados (não passaram no dia deles): <span className="num text-base">{atrasados.map((i) => i.numero_ordem).join(', ')}</span>
+              </p>
+            )}
+          </div>
+          <Quadro
+            itens={doRodizio}
+            selecionando={selecionando}
+            selecionados={sel}
+            destacar={destacar}
+            aoTocar={(i) => { setIniciarNao(false); setAtivo(i); }}
+            aoSegurar={(i) => { setSelecionando(true); setSel(new Set([i.veiculo_id])); }}
+            aoAlternar={alternar}
+          />
+        </section>
       )}
 
       <section className="card card-pad !p-2.5 tab:!p-[var(--pad)]">

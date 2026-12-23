@@ -1,6 +1,7 @@
-import { entrar, expect, garantirMovimento, novaSessao, test } from './apoio';
+import { randomUUID } from 'node:crypto';
+import { entrar, expect, FOTO, garantirMovimento, novaSessao, test } from './apoio';
 
-interface Pend { veiculo_id: string; numero_ordem: string; rodizio: { devidos: Record<string, string> } | null }
+interface Pend { veiculo_id: string; numero_ordem: string; ultima_roleta: number | null; rodizio: { devidos: Record<string, string> } | null }
 
 /**
  * Campo em rodízio (ex.: conferir água com a frota dividida pela semana): o admin liga o rodízio,
@@ -44,10 +45,27 @@ test('rodízio: frota dividida pelos dias, campo só nos veículos do dia, admin
     await expect(page.getByTestId('veiculo-escolhido')).toBeVisible();
     await expect(page.getByTestId('campo-extra-conferir_agua')).toHaveCount(0);
 
-    // painel de alertas: os veículos de hoje
+    // painel: os veículos de hoje saem da grade e ficam destacados em cima (sem repetir)
     await page.goto('/');
-    const painel = page.getByTestId('alertas-abastecedor');
-    await expect(painel.getByTestId('alertas-resumo').or(painel.getByTestId('alertas-grupo-rodizio-conferir_agua')).first()).toContainText('Conferir água');
+    const destaque = page.getByTestId('quadro-rodizio');
+    await expect(destaque).toContainText('Conferir água: veículos de hoje');
+    await expect(destaque.locator(`[data-numero="${doDia.numero_ordem}"]`)).toBeVisible();
+    await expect(page.locator(`[data-numero="${doDia.numero_ordem}"]`)).toHaveCount(1);
+    await expect(destaque.locator(`[data-numero="${fora.numero_ordem}"]`)).toHaveCount(0);
+    // lançado (com a água conferida): volta para a grade, verde
+    const outroDoDia = pend.filter((p) => p.rodizio?.devidos.conferir_agua).find((p) => p.veiculo_id !== doDia.veiculo_id)!;
+    const r = await page.request.post('/api/abastecimentos', {
+      headers: { 'idempotency-key': randomUUID() },
+      multipart: {
+        veiculo_id: outroDoDia.veiculo_id, roleta: String((outroDoDia.ultima_roleta ?? 100000) + 50), arla_l: '0', diesel_l: '40',
+        extras: JSON.stringify({ conferir_agua: 'sim' }),
+        foto: { name: 'f.jpg', mimeType: 'image/jpeg', buffer: FOTO },
+      },
+    });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    await page.reload();
+    await expect(destaque.locator(`[data-numero="${outroDoDia.numero_ordem}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-numero="${outroDoDia.numero_ordem}"]`)).toHaveAttribute('data-situacao', 'ABASTECIDO');
 
     // admin muda o dia de um veículo do dia: some do lançamento de hoje
     await frota.getByTestId(`rodizio-veiculo-${doDia.numero_ordem}`).click();
