@@ -9,7 +9,7 @@ import { useApp } from '../lib/contexto';
 import { IcDescer, IcLapis, IcLixo, IcMais, IcSubir } from '../components/Icones';
 import { Grupo, Liga, Linha, ListaEditavel, Numero, Opcoes, type Setter } from './Configuracoes';
 
-const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '', exigir_foto: false, frequencia: 'dias', rodizio_ciclo: 7, rodizio_repescagem: true, rodizio_inicio: null });
+const NOVO_CAMPO = (id: string, rotulo: string): CampoExtra => ({ id, rotulo, tipo: 'texto', obrigatorio: false, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '', opcoes: [], min: null, max: null, dias_semana: [], alerta: '', exigir_foto: false, frequencia: 'dias', rodizio_ciclo: 7, rodizio_repescagem: true, rodizio_nao_pendente: true, rodizio_inicio: null });
 
 type Linha =
   | { chave: string; sistema: true; id: CampoSistemaId; c: CampoSistema }
@@ -321,6 +321,15 @@ function QuandoPedir({ c, mudar }: { c: CampoExtra; mudar: (p: Partial<CampoExtr
             aoMudar={(v) => mudar({ rodizio_repescagem: v })}
             testid="cfg-rodizio-repescagem"
           />
+          {c.tipo === 'sim_nao' && (
+            <Liga
+              rotulo="“Não” deixa pendente"
+              dica="Se responder Não no lançamento (ex.: esperar esfriar), o veículo continua em destaque no painel até alguém voltar nele e marcar Sim. A foto, se exigida, é pedida só no Sim."
+              valor={c.rodizio_nao_pendente !== false}
+              aoMudar={(v) => mudar({ rodizio_nao_pendente: v })}
+              testid="cfg-rodizio-nao-pendente"
+            />
+          )}
           {divisaoValida ? (
             verDivisao ? <RodizioFrota campoId={c.id} /> : <button type="button" className="btn btn-soft self-start" onClick={() => setVerDivisao(true)} data-testid="cfg-rodizio-ver">Ver a divisão da frota</button>
           ) : (

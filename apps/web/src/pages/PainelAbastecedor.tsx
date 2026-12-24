@@ -125,11 +125,14 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
   const itensTodos = e.quadro?.itens ?? [];
   const itensQuadro = useMemo(() => itensTodos.filter((i) => i.na_lista || config.aparencia.mostrar_maquinas_no_quadro), [itensTodos, config.aparencia.mostrar_maquinas_no_quadro]);
   // rodízio (ex.: conferir água): os veículos pendentes de hoje saem da grade e ficam destacados em cima;
-  // depois de lançados (ou marcados) voltam para a grade
+  // depois de lançados (ou marcados) voltam para a grade. Quem respondeu "Não" continua em cima até o "Sim"
   const camposRodizio = useMemo(() => config.campos_extras.filter((c) => c.ativo && c.frequencia === 'rodizio'), [config.campos_extras]);
   const deveRodizio = (i: ItemQuadro) => i.situacao === 'PENDENTE' && camposRodizio.some((c) => i.rodizio?.devidos[c.id]);
   const doRodizio = aberto ? itensQuadro.filter(deveRodizio) : [];
-  const itens = doRodizio.length ? itensQuadro.filter((i) => !doRodizio.includes(i)) : itensQuadro;
+  // inclui máquinas que não aparecem no quadro: sem isto a conferência pendente delas sumiria
+  const aguardando = aberto ? itensTodos.filter((i) => i.situacao === 'ABASTECIDO' && !!i.rodizio?.aguardando?.length) : [];
+  const emCima = new Set([...doRodizio, ...aguardando]);
+  const itens = emCima.size ? itensQuadro.filter((i) => !emCima.has(i)) : itensQuadro;
   const atrasados = doRodizio.filter((i) => camposRodizio.some((c) => i.rodizio?.devidos[c.id] === 'atrasado'));
   const r = e.quadro!.resumo;
   const [ativo, setAtivo] = useState<ItemQuadro | null>(null);
@@ -204,7 +207,7 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
           ) : (
             <div className="card card-pad border-2 border-ok flex flex-wrap items-center gap-3" data-testid="frota-conferida">
               <IcCheck className="text-ok" tamanho={28} />
-              <p className="font-bold text-lg flex-1">Frota toda conferida</p>
+              <p className="font-bold text-lg flex-1">Frota toda conferida{aguardando.length > 0 && <span className="block text-sm font-semibold text-[var(--conf)]">Ainda falta voltar em {aguardando.length} para conferir.</span>}</p>
               <button className="btn btn-primary btn-lg" onClick={() => setFechar(true)} data-testid="btn-fechar-destaque">Fechar movimento</button>
             </div>
           )
@@ -223,18 +226,25 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
         <AlertasAbastecedor itens={itensTodos} usuarioId={usuario?.id ?? null} aoAbrir={(i) => { setIniciarNao(false); setAtivo(i); }} />
       )}
 
-      {doRodizio.length > 0 && (
+      {emCima.size > 0 && (
         <section className="card card-pad !p-2.5 tab:!p-[var(--pad)] quadro-rodizio" data-testid="quadro-rodizio" aria-label="Veículos do rodízio de hoje">
           <div className="quadro-rodizio-topo">
-            <h2 className="font-bold">{camposRodizio.map((c) => c.rotulo).join(' · ')}: veículos de hoje <span className="num text-muted">{doRodizio.length}</span></h2>
-            <p className="text-sm text-muted">Abasteça e confira. Depois de lançados, voltam para o quadro.</p>
+            <h2 className="font-bold">{camposRodizio.map((c) => c.rotulo).join(' · ')}: veículos de hoje <span className="num text-muted">{emCima.size}</span></h2>
+            <p className="text-sm text-muted">Saem daqui quando a conferência é marcada como feita.</p>
             {atrasados.length > 0 && (
               <p className="text-sm text-bad font-semibold" data-testid="rodizio-atrasados-painel">
                 Atrasados (não passaram no dia deles): <span className="num text-base">{atrasados.map((i) => i.numero_ordem).join(', ')}</span>
               </p>
             )}
           </div>
-          <Quadro
+          {aguardando.length > 0 && (
+            <div data-testid="rodizio-aguardando">
+              <h3 className="quadro-rodizio-grupo"><b className="text-[var(--conf)]">Já abastecidos, falta voltar e conferir</b> <span className="num text-muted">{aguardando.length}</span></h3>
+              <Quadro itens={aguardando} selecionando={selecionando} destacar={destacar} aoTocar={(i) => { setIniciarNao(false); setAtivo(i); }} />
+            </div>
+          )}
+          {doRodizio.length > 0 && aguardando.length > 0 && <h3 className="quadro-rodizio-grupo"><b>Falta abastecer e conferir</b> <span className="num text-muted">{doRodizio.length}</span></h3>}
+          {doRodizio.length > 0 && <Quadro
             itens={doRodizio}
             selecionando={selecionando}
             selecionados={sel}
@@ -242,7 +252,7 @@ export function MovimentoQuadro({ e }: { e: EstadoAtual }) {
             aoTocar={(i) => { setIniciarNao(false); setAtivo(i); }}
             aoSegurar={(i) => { setSelecionando(true); setSel(new Set([i.veiculo_id])); }}
             aoAlternar={alternar}
-          />
+          />}
         </section>
       )}
 
@@ -363,6 +373,10 @@ export function FecharMovimento({ e, aoFechar, aoAbrirVeiculo, aoConcluir }: { e
   const itens = e.quadro!.itens.filter((i) => i.na_lista);
   const pendentes = itens.filter((i) => i.situacao === 'PENDENTE');
   const nao = itens.filter((i) => i.situacao === 'NAO_ABASTECIDO');
+  const aguardando = e.quadro!.itens.filter((i) => i.situacao === 'ABASTECIDO' && !!i.rodizio?.aguardando?.length);
+  const { config } = useApp();
+  const camposAg = config.campos_extras.filter((c) => aguardando.some((i) => i.rodizio!.aguardando!.includes(c.id)));
+  const oQue = camposAg.map((c) => c.rotulo).join(' · ');
   const [erro, setErro] = useState<string | null>(null);
   const m = useMutation({
     mutationFn: () => api(`/api/movimentos/${mov.id}/fechar`, { method: 'POST' }),
@@ -402,8 +416,16 @@ export function FecharMovimento({ e, aoFechar, aoAbrirVeiculo, aoConcluir }: { e
               ))}
             </ul>
           )}
+          {aguardando.length > 0 && (
+            <div className="conferir-depois" data-testid="fechar-aguardando">
+              <p className="text-sm"><b>{oQue}</b>: falta voltar em {aguardando.length}. Toque para conferir agora. {camposAg.every((c) => c.rodizio_repescagem !== false) && 'Se fechar assim, eles são pedidos de novo no próximo lançamento de cada um.'}</p>
+              <div className="flex flex-wrap gap-2">
+                {aguardando.map((i) => <button key={i.veiculo_id} className="btn btn-ghost num !text-lg !min-h-12" onClick={() => aoAbrirVeiculo(i)}>{i.numero_ordem}</button>)}
+              </div>
+            </div>
+          )}
           {erro && <p className="campo-erro" role="alert">{erro}</p>}
-          <button className="btn btn-primary btn-lg btn-block" disabled={m.isPending} onClick={() => m.mutate()} data-testid="confirmar-fechar">Fechar movimento</button>
+          <button className="btn btn-primary btn-lg btn-block" disabled={m.isPending} onClick={() => m.mutate()} data-testid="confirmar-fechar">{aguardando.length ? 'Fechar assim mesmo' : 'Fechar movimento'}</button>
         </div>
       )}
     </Sheet>

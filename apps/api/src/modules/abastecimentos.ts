@@ -9,7 +9,7 @@ import { obterConfig } from '../lib/config';
 import { erro } from '../lib/erros';
 import { caminhoAbsoluto, caminhoThumb, FOTO_MAX_BYTES, lerFotosExtras, validarTipo } from '../lib/fotos';
 import { usuarioDe } from '../plugins/auth';
-import { concluir, corrigir, excluir, lancar, serializarAbastecimento, trocarFoto } from '../services/abastecimentos';
+import { concluir, conferir, corrigir, excluir, lancar, serializarAbastecimento, trocarFoto } from '../services/abastecimentos';
 import { movimentoAberto } from '../services/movimentos';
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -122,6 +122,26 @@ export async function abastecimentosRotas(app: FastifyInstance) {
     const d = abastecimentoConcluirSchema.parse(campos);
     const r = await concluir(req.params.id, u, d, foto, fotosExtras);
     return { ...(await serializarAbastecimento(r.id)), avisos: r.avisos };
+  });
+
+  // conferência que ficou no "Não" (rodízio): voltou no veículo e conferiu. Multipart: campo + foto, se o campo exige
+  app.post<{ Params: { id: string } }>('/api/abastecimentos/:id/conferir', async (req) => {
+    const u = usuarioDe(req);
+    if (!uuidRe.test(req.params.id)) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+    if (!req.isMultipart()) throw erro(400, 'VALIDACAO', 'Envie como multipart/form-data.');
+    let campo = '';
+    let foto: Buffer | null = null;
+    for await (const parte of req.parts({ limits: { fileSize: FOTO_MAX_BYTES, files: 1 } })) {
+      if (parte.type === 'file') {
+        const buf = await parte.toBuffer();
+        if (parte.file.truncated) throw erro(413, 'FOTO_INVALIDA', 'Foto grande demais (máx. 8 MB).');
+        if (buf.length) {
+          validarTipo(parte.mimetype, buf);
+          foto = buf;
+        }
+      } else if (parte.fieldname === 'campo') campo = String(parte.value ?? '');
+    }
+    return serializarAbastecimento(await conferir(req.params.id, u, campo, foto));
   });
 
   // troca da foto do odômetro (multipart: foto + justificativa opcional)

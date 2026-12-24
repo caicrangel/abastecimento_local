@@ -53,6 +53,8 @@ export interface ItemQuadro {
 export interface RodizioVeiculo {
   devidos: Record<string, 'dia' | 'atrasado'>;
   slots: Record<string, number>;
+  /** quadro: já abastecido, falta voltar e marcar "Sim" nestes campos */
+  aguardando?: string[];
 }
 
 export interface ResumoQuadro {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { camposDoVeiculo, formatarExtra, pedeFotoExtra, validarExtras, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { camposDoVeiculo, formatarExtra, naoFicaPendente, pedeFotoAgora, validarExtras, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { useApp } from '../lib/contexto';
 import { comprimirFoto } from '../lib/foto';
 import { IcCamera } from './Icones';
@@ -49,7 +49,7 @@ export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, pr
             {!c.obrigatorio && <span className="text-muted font-normal"> (opcional)</span>}
           </>
         );
-        const foto = setFoto && pedeFotoExtra(c) ? (
+        const foto = setFoto && pedeFotoAgora(c, v) ? (
           <FotoExtra
             id={`${id}-foto`}
             campo={c.id}
@@ -81,6 +81,9 @@ export function CamposExtras({ campos, tipoVeiculo, valores, set, erros = {}, pr
                   ))}
                 </div>
               </div>
+              {v === 'nao' && naoFicaPendente(c) && (
+                <p className="aviso-conferir" data-testid={`aviso-pendente-${c.id}`}>Pode salvar. O veículo continua em destaque no painel até você voltar nele e marcar <b>Sim</b>.</p>
+              )}
               {foto}
               {erro ? <p className="campo-erro" role="alert">{erro}</p> : c.dica ? <p className="campo-dica">{c.dica}</p> : null}
             </section>

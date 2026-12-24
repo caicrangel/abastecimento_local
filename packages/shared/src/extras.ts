@@ -48,6 +48,8 @@ export const campoExtraSchema = z
     rodizio_ciclo: z.number().int().min(2).max(28).optional().default(7),
     /** Rodízio: veículo que não passou no dia dele é pedido no próximo lançamento (atrasado). */
     rodizio_repescagem: z.boolean().optional().default(true),
+    /** Rodízio, Sim / Não: responder "Não" deixa o veículo na lista até alguém voltar nele e marcar "Sim". */
+    rodizio_nao_pendente: z.boolean().optional().default(true),
     /** Rodízio: data (AAAA-MM-DD) em que começou; antes dela nada conta como atrasado. O servidor preenche. */
     rodizio_inicio: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().default(null),
   })
@@ -114,6 +116,24 @@ export function pedeFotoExtra(c: Pick<CampoExtra, 'tipo' | 'exigir_foto'>): bool
   return c.tipo === 'foto' || !!c.exigir_foto;
 }
 
+/** Conferência em rodízio em que o "Não" quer dizer "ainda não": só o "Sim" encerra. */
+export function naoFicaPendente(c: Pick<CampoExtra, 'tipo' | 'frequencia'> & { rodizio_nao_pendente?: boolean }): boolean {
+  return c.frequencia === 'rodizio' && c.tipo === 'sim_nao' && c.rodizio_nao_pendente !== false;
+}
+
+const ehNao = (v: unknown) => v === false || ['false', 'nao', 'não', 'n', '0'].includes(String(v ?? '').trim().toLowerCase());
+
+/** O campo pede foto com esta resposta? Num "Não" que fica pendente, a foto só é pedida na volta (no "Sim"). */
+export function pedeFotoAgora(c: CampoExtra, valor: unknown): boolean {
+  return pedeFotoExtra(c) && !(naoFicaPendente(c) && ehNao(valor));
+}
+
+/** O lançamento encerrou a conferência deste campo? */
+export function campoConferido(c: CampoExtra, valores: Record<string, unknown> | null | undefined, fotos: string[]): boolean {
+  if (naoFicaPendente(c)) return valores?.[c.id] === true;
+  return (valores ?? {})[c.id] !== undefined || fotos.includes(c.id);
+}
+
 /**
  * Fotos dos campos extras: obrigatória quando o campo é obrigatório ou quando foi respondido
  * (respondeu "Sim, conferi a água" → mostra a foto). Erros por id do campo.
@@ -127,7 +147,7 @@ export function validarFotosExtras(
 ): Record<string, string> {
   const erros: Record<string, string> = {};
   for (const c of camposDoVeiculo(campos, tipoVeiculo, diaSemana)) {
-    if (!pedeFotoExtra(c) || temFoto(c.id)) continue;
+    if (!pedeFotoAgora(c, valores[c.id]) || temFoto(c.id)) continue;
     const respondido = c.tipo !== 'foto' && !vazio(valores[c.id]);
     if (c.obrigatorio || respondido) erros[c.id] = c.tipo === 'foto' ? `Tire a foto: ${c.rotulo}.` : `${c.rotulo}: tire a foto para comprovar.`;
   }

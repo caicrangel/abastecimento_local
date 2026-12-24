@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { aplicarRodizio, alertasDoLancamento, chaveFotoSistema, pedeFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
+import { aplicarRodizio, alertasDoLancamento, chaveFotoSistema, pedeFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, naoFicaPendente, pedeFotoAgora, validarFotosExtras, configDoDia, diaDaSemana, DIAS_SEMANA_NOME, camposParaLancar, exigeCampo, sufixoCampo, formatDataBR, formatInteiro, formatLitros, ordemEfetiva, parseDecimalBR, parseInteiro, pedeCampo, SIS, TIPO_LABEL, validarVolumes } from '@cbh/shared';
 import { api, ApiError, SemConexao } from '../lib/api';
 import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
@@ -247,12 +247,13 @@ export function Lancar() {
     if (pedeCampo(cfgDia, 'km', veiculo) && km) campos.odometro_km = km;
     const ex = checarExtrasForm(cfgDia.campos_extras, veiculo.tipo, extras, diaMov).valores;
     // só as fotos dos campos que pedem foto hoje para este veículo
-    const idsFoto = new Set(camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).filter(pedeFotoExtra).map((c) => c.id));
+    const idsFoto = new Set(camposDoVeiculo(cfgDia.campos_extras, veiculo.tipo, diaMov).filter((c) => pedeFotoAgora(c, ex[c.id])).map((c) => c.id));
     // e as de contraprova dos campos do sistema que foram preenchidos
     for (const id of ['roleta', 'arla', 'diesel', 'km'] as const) if (pedeFotoSistema(cfgDia, id, veiculo) && preenchidoSis[id]) idsFoto.add(chaveFotoSistema(id));
     const fotosEnviar = Object.fromEntries(Object.entries(fotosExtras).filter(([k]) => idsFoto.has(k)));
     if (Object.keys(ex).length) campos.extras = JSON.stringify(ex);
     const numero = veiculo.numero_ordem;
+    const conferirDepois = cfgDia.campos_extras.filter((c) => c.ativo && naoFicaPendente(c) && ex[c.id] === false).map((c) => c.rotulo);
     const id = veiculo.veiculo_id;
     try {
       const r = await enviarLancamento(clientUuid.current, campos, foto, fotosEnviar);
@@ -260,6 +261,7 @@ export function Lancar() {
       const avisos = (r.avisos as string[] | undefined) ?? [];
       const faltam = ((r.a_concluir as string[] | undefined) ?? []).map((c) => cs[c as keyof typeof cs]?.rotulo ?? c);
       if (faltam.length) toast(`${numero} salvo (laranja) · falta concluir: ${faltam.join(', ')}`, 'info');
+      else if (conferirDepois.length) toast(`${numero} salvo · fica no painel para conferir depois: ${conferirDepois.join(', ')}`, 'info');
       else toast(`${numero} concluído${avisos.length ? ` · ${avisos.join(' ')}` : ''}`, 'sucesso');
       limpar();
       await qc.invalidateQueries();

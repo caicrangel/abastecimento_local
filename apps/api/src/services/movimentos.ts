@@ -20,8 +20,8 @@ import {
 import { prisma, type Tx } from '../db';
 import { env } from '../env';
 import { auditar } from '../lib/auditoria';
-import { apagarFoto, caminhosFotosExtras, lerFotosExtras } from '../lib/fotos';
-import { rodizioDoMovimento, type RodizioVeiculo } from './rodizio';
+import { apagarFoto, caminhosFotosExtras } from '../lib/fotos';
+import { rodizioDoMovimento, rodizioRestante, type RodizioVeiculo } from './rodizio';
 import { obterConfig } from '../lib/config';
 import { erro, isUniqueViolation } from '../lib/erros';
 import { dataDB, isoData, num, ordenarNumero } from '../lib/util';
@@ -670,16 +670,9 @@ export async function montarQuadro(movimentoId: string, usuarioId: string | null
     ultimasLeituras(dataRef),
   ]);
   const porVeiculo = new Map(abast.map((a) => [a.veiculo_id, a]));
-  // rodízio: o que cada veículo deve hoje; some do quadro quando o lançamento deste movimento já respondeu
+  // rodízio: o que cada veículo deve hoje; some quando o lançamento deste movimento já conferiu (um "Não" pendente continua)
   const rod = aberto ? await rodizioDoMovimento(cfg, dataRef) : new Map<string, RodizioVeiculo>();
-  const rodizioDe = (veiculoId: string) => {
-    const r = rod.get(veiculoId);
-    if (!r) return null;
-    const a = porVeiculo.get(veiculoId);
-    const feitos = a ? new Set([...Object.keys((a.extras ?? {}) as object), ...Object.keys(lerFotosExtras(a.fotos_extras))]) : new Set<string>();
-    const devidos = Object.fromEntries(Object.entries(r.devidos).filter(([id]) => !feitos.has(id)));
-    return Object.keys(devidos).length ? { devidos, slots: r.slots } : null;
-  };
+  const rodizioDe = (veiculoId: string) => rodizioRestante(cfg, rod.get(veiculoId), porVeiculo.get(veiculoId));
   const rotulos = calcularRotulos(
     linhas.map((l) => ({ id: l.veiculo_id, numero_ordem: l.veiculo.numero_ordem, tipo: l.veiculo.tipo })),
     cfg.aparencia.quadro_rotulo === 'completo' ? 'completo' : 'sufixo',

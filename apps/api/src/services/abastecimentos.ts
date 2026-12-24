@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { arred1, CAMPOS_SISTEMA, camposSistemaComFoto, chaveFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
+import { arred1, CAMPOS_SISTEMA, camposSistemaComFoto, chaveFotoSistema, validarFotosSistema, type CampoSistemaId, camposDoVeiculo, campoConferido, naoFicaPendente, pedeFotoAgora, pedeFotoExtra, validarFotosExtras, diaDaSemana, camposParaLancar, comCamposEfetivos, exigeCampo, pedeCampo, formatHoraBR, validarExtras, validarVolumes, FLAGS, type CampoExtra, type ValoresExtras } from '@cbh/shared';
 import { cfgDoVeiculo } from './rodizio';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
@@ -137,7 +137,7 @@ export async function lancar(usuarioId: string, e: EntradaLancamento, foto: { bu
   const diaMov = diaDaSemana(isoData(m.data_referencia)!);
   const extras = checarExtras(cfg.campos_extras, veiculo.tipo, e.extras, diaMov);
   // campos que pedem foto (tipo "Só foto" ou "Exigir foto"); fotos de campos que não pedem são ignoradas
-  const comFoto = camposDoVeiculo(cfg.campos_extras, veiculo.tipo, diaMov).filter(pedeFotoExtra).map((c) => c.id);
+  const comFoto = camposDoVeiculo(cfg.campos_extras, veiculo.tipo, diaMov).filter((c) => pedeFotoAgora(c, extras[c.id])).map((c) => c.id);
   const errosFoto = validarFotosExtras(cfg.campos_extras, veiculo.tipo, extras, (id) => !!fotosExtras[id], diaMov);
   if (Object.keys(errosFoto).length) {
     throw erro(400, 'VALIDACAO', Object.values(errosFoto)[0], { campos: Object.fromEntries(Object.entries(errosFoto).map(([k, v]) => [`extra_${k}`, v])) });
@@ -303,6 +303,12 @@ export async function corrigir(
     const extrasAntes = (a.extras ?? {}) as ValoresExtras;
     const diaMov = diaDaSemana(isoData(a.movimento.data_referencia)!);
     const extras = e.extras !== undefined && e.extras !== null ? { ...limparDoVeiculo(cfg.campos_extras, a.veiculo.tipo, extrasAntes, diaMov), ...checarExtras(cfg.campos_extras, a.veiculo.tipo, e.extras, diaMov) } : extrasAntes;
+    // "Não" que vira "Sim" na correção: vale a mesma prova pedida em conferir()
+    for (const c of cfg.campos_extras) {
+      if (naoFicaPendente(c) && c.exigir_foto && extras[c.id] === true && extrasAntes[c.id] !== true && !lerFotosExtras(bruto.fotos_extras)[c.id]) {
+        throw erro(400, 'VALIDACAO', `${c.rotulo}: tire a foto para comprovar.`, { campos: { [`extra_${c.id}`]: 'Tire a foto para comprovar.' } });
+      }
+    }
     const antes = { diesel_l: num(a.diesel_l), arla_l: num(a.arla_l), odometro_km: a.odometro_km, roleta: num(mv.roleta), roleta_nao_lida_motivo: mv.roleta_nao_lida_motivo, ...(e.extras ? { extras: extrasAntes } : {}) };
     await tx.abastecimentos.update({
       where: { id },
@@ -406,6 +412,55 @@ export async function concluir(
     throw err;
   }
   return { id, avisos: vol.avisos };
+}
+
+/**
+ * Volta ao veículo já abastecido para a conferência que ficou no "Não" (ex.: esperar esfriar para olhar a água):
+ * grava o "Sim" (com a foto, se o campo exige). Qualquer abastecedor do plantão, com o movimento aberto.
+ */
+export async function conferir(id: string, usuario: { id: string; perfil: string }, campo: string, foto: Buffer | null) {
+  const a = await prisma.abastecimentos.findUnique({ where: { id }, include: { veiculo: true, movimento: true } });
+  if (!a) throw erro(404, 'NAO_ENCONTRADO', 'Lançamento não encontrado.');
+  if (usuario.perfil === 'CONFERENTE') throw erro(403, 'SEM_PERMISSAO', 'Conferente não lança.');
+  if (a.movimento.status !== 'ABERTO') throw erro(409, 'MOVIMENTO_FECHADO', 'O movimento está fechado.');
+  const { cfg } = await cfgDoVeiculo(doDia(await obterConfig(), a.movimento), isoData(a.movimento.data_referencia)!, a.veiculo_id, respondidosDe(a));
+  const c = camposDoVeiculo(cfg.campos_extras, a.veiculo.tipo).find((x) => x.id === campo);
+  if (!c || !naoFicaPendente(c)) throw erro(400, 'VALIDACAO', 'Este campo não está pendente neste veículo.');
+  const jaFeito = () => erro(409, 'CONFLITO', `${c.rotulo}: o ${a.veiculo.numero_ordem} já foi conferido.`);
+  if (campoConferido(c, a.extras as ValoresExtras, [])) throw jaFeito();
+  if (pedeFotoExtra(c) && !foto && !lerFotosExtras(a.fotos_extras)[campo]) {
+    throw erro(400, 'VALIDACAO', `${c.rotulo}: tire a foto para comprovar.`, { campos: { [`extra_${campo}`]: 'Tire a foto para comprovar.' } });
+  }
+  const salvo = foto && pedeFotoExtra(c) ? await salvarFoto(foto, a.veiculo.numero_ordem) : null;
+  let anterior: string | null = null;
+  try {
+    await prisma.$transaction(async (tx) => {
+      // trava a linha: dois aparelhos podem confirmar ao mesmo tempo
+      await tx.$queryRaw`SELECT id FROM abastecimentos WHERE id = ${id}::uuid FOR UPDATE`;
+      const atual = await tx.abastecimentos.findUniqueOrThrow({ where: { id } });
+      const extras = (atual.extras ?? {}) as ValoresExtras;
+      if (extras[campo] === true) throw jaFeito();
+      const fotos = lerFotosExtras(atual.fotos_extras);
+      if (salvo) anterior = fotos[campo]?.path ?? null;
+      await tx.abastecimentos.update({
+        where: { id },
+        data: { extras: { ...extras, [campo]: true }, ...(salvo ? { fotos_extras: { ...fotos, [campo]: { path: salvo.rel, bytes: salvo.bytes } } } : {}) },
+      });
+      await auditar(tx, {
+        entidade: 'abastecimento',
+        entidade_id: id,
+        acao: 'CONFERIR',
+        antes: { extras: { [campo]: extras[campo] ?? null } },
+        depois: { extras: { [campo]: true }, ...(salvo ? { foto_path: salvo.rel } : {}) },
+        usuario_id: usuario.id,
+      });
+    });
+  } catch (err) {
+    if (salvo) await apagarFoto(salvo.rel);
+    throw err;
+  }
+  if (anterior) await apagarFoto(anterior);
+  return id;
 }
 
 type ComMovimento = { usuario_id: string; registrado_em: Date; movimento: { status: string; data_referencia: Date } };

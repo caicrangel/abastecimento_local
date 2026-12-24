@@ -17,6 +17,7 @@ const ROTULO_ACAO: Record<string, string> = {
   CRIAR: 'Lançado',
   CORRIGIR: 'Corrigido',
   TROCAR_FOTO: 'Foto trocada',
+  CONFERIR: 'Conferido depois',
   EXCLUIR: 'Excluído',
 };
 

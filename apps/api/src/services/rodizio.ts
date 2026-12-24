@@ -1,22 +1,26 @@
 import { Prisma } from '@prisma/client';
 import {
   aplicarRodizio,
+  campoConferido,
   dataLocalISO,
   devidoNoRodizio,
   distribuirRodizio,
   ehRodizio,
+  naoFicaPendente,
   type CampoExtra,
   type Config,
   type DevidosRodizio,
 } from '@cbh/shared';
 import { prisma, type Tx } from '../db';
 import { env } from '../env';
+import { lerFotosExtras } from '../lib/fotos';
 import { dataDB, isoData } from '../lib/util';
 
 /**
  * Rodízio dos campos criados (ex.: "Conferir água" com a frota dividida pelos dias da semana).
  * O dia de cada veículo fica em rodizio_veiculos; a última conferência vem dos lançamentos
- * (o campo respondido em abastecimentos.extras ou a foto em fotos_extras).
+ * (o campo respondido em abastecimentos.extras ou a foto em fotos_extras). Quando o "Não" fica pendente,
+ * só o "Sim" conta como conferido.
  */
 type Db = typeof prisma | Tx;
 
@@ -56,17 +60,32 @@ export async function garantirRodizio(cfg: Pick<Config, 'campos_extras'>, db: Db
   }
 }
 
-/** Último movimento ANTES de `dataIso` em que cada veículo respondeu cada campo: "campo|veiculo" → AAAA-MM-DD. */
-export async function ultimasConferencias(campoIds: string[], dataIso: string, veiculoIds?: string[], db: Db = prisma) {
-  if (!campoIds.length) return new Map<string, string>();
+/** O que o veículo ainda deve depois do lançamento; `aguardando`: já abastecido, falta voltar e marcar "Sim". */
+export function rodizioRestante(cfg: Pick<Config, 'campos_extras'>, r: RodizioVeiculo | undefined, a: { extras: unknown; fotos_extras: unknown } | undefined) {
+  if (!r) return null;
+  const fotos = a ? Object.keys(lerFotosExtras(a.fotos_extras)) : [];
+  const faltam = camposEmRodizio(cfg).filter((c) => r.devidos[c.id] && !(a && campoConferido(c, (a.extras ?? {}) as Record<string, unknown>, fotos)));
+  if (!faltam.length) return null;
+  return {
+    devidos: Object.fromEntries(faltam.map((c) => [c.id, r.devidos[c.id]])) as DevidosRodizio,
+    slots: r.slots,
+    // só quem respondeu "Não": sem resposta (ex.: abastecido antes de ligar o rodízio) não entra na lista
+    aguardando: a ? faltam.filter((c) => naoFicaPendente(c) && (a.extras as Record<string, unknown> | null)?.[c.id] === false).map((c) => c.id) : [],
+  };
+}
+
+/** Último movimento ANTES de `dataIso` em que cada veículo teve cada campo conferido: "campo|veiculo" → AAAA-MM-DD. */
+export async function ultimasConferencias(campos: CampoExtra[], dataIso: string, veiculoIds?: string[], db: Db = prisma) {
+  if (!campos.length) return new Map<string, string>();
   const filtroVeic = veiculoIds ? Prisma.sql`AND a.veiculo_id = ANY(${veiculoIds}::uuid[])` : Prisma.empty;
   const rows = await db.$queryRaw<{ campo_id: string; veiculo_id: string; ultima: Date }[]>`
     SELECT c.campo_id, a.veiculo_id, max(m.data_referencia) AS ultima
     FROM abastecimentos a
     JOIN movimentos m ON m.id = a.movimento_id
-    CROSS JOIN unnest(${campoIds}::text[]) AS c(campo_id)
+    CROSS JOIN unnest(${campos.map((c) => c.id)}::text[], ${campos.map(naoFicaPendente)}::boolean[]) AS c(campo_id, so_sim)
     WHERE m.data_referencia < ${dataIso}::date
-      AND (jsonb_exists(a.extras, c.campo_id) OR jsonb_exists(a.fotos_extras, c.campo_id))
+      AND CASE WHEN c.so_sim THEN a.extras -> c.campo_id = 'true'::jsonb
+               ELSE jsonb_exists(a.extras, c.campo_id) OR jsonb_exists(a.fotos_extras, c.campo_id) END
       ${filtroVeic}
     GROUP BY c.campo_id, a.veiculo_id`;
   return new Map(rows.map((r) => [`${r.campo_id}|${r.veiculo_id}`, isoData(r.ultima)!]));
@@ -81,7 +100,7 @@ export async function rodizioDoMovimento(cfg: Pick<Config, 'campos_extras'>, dat
   const ids = campos.map((c) => c.id);
   const [linhas, ultimas] = await Promise.all([
     db.rodizio_veiculos.findMany({ where: { campo_id: { in: ids }, ...(veiculoIds ? { veiculo_id: { in: veiculoIds } } : {}) } }),
-    ultimasConferencias(ids, dataIso, veiculoIds, db),
+    ultimasConferencias(campos, dataIso, veiculoIds, db),
   ]);
   for (const l of linhas) {
     const c = campos.find((x) => x.id === l.campo_id)!;

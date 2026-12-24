@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { nomeSlot, slotDoDia } from '@cbh/shared';
+import { nomeSlot, slotDoDia, somarDias } from '@cbh/shared';
 import { prisma } from '../db';
 import { auditar } from '../lib/auditoria';
 import { obterConfig } from '../lib/config';
@@ -8,7 +8,7 @@ import { erro } from '../lib/erros';
 import { dataDB, isoData, ordenarNumero } from '../lib/util';
 import { usuarioDe } from '../plugins/auth';
 import { doDia, hojeLocal, movimentoAberto } from '../services/movimentos';
-import { camposEmRodizio, garantirRodizio, rodizioDoMovimento } from '../services/rodizio';
+import { camposEmRodizio, garantirRodizio, rodizioDoMovimento, ultimasConferencias } from '../services/rodizio';
 
 /** Admin: a divisão da frota de um campo em rodízio (dia de cada veículo), com a situação de hoje. */
 export async function rodizioRotas(app: FastifyInstance) {
@@ -34,16 +34,11 @@ export async function rodizioRotas(app: FastifyInstance) {
       rodizioDoMovimento(cfgDia, data),
     ]);
     // última conferência até hoje (inclusive o movimento atual)
-    const ultimas = await prisma.$queryRaw<{ veiculo_id: string; ultima: Date }[]>`
-      SELECT a.veiculo_id, max(m.data_referencia) AS ultima
-      FROM abastecimentos a JOIN movimentos m ON m.id = a.movimento_id
-      WHERE jsonb_exists(a.extras, ${c.id}) OR jsonb_exists(a.fotos_extras, ${c.id})
-      GROUP BY a.veiculo_id`;
-    const ult = new Map(ultimas.map((u) => [u.veiculo_id, isoData(u.ultima)]));
+    const ult = await ultimasConferencias([c], somarDias(data, 1));
     const veiculos = ordenarNumero(
       linhas.map((l) => {
         const devido = rod.get(l.veiculo_id)?.devidos[c.id] ?? null;
-        const u = ult.get(l.veiculo_id) ?? null;
+        const u = ult.get(`${c.id}|${l.veiculo_id}`) ?? null;
         return {
           veiculo_id: l.veiculo_id,
           numero_ordem: l.veiculo.numero_ordem,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarRodizio, devidoNoRodizio, diaDaSemana, distribuirRodizio, nomeSlot, slotDoDia, ultimaDataDoSlot, configDoDia, CAMPOS_SISTEMA_PADRAO, type CampoExtra } from '../src';
+import { aplicarRodizio, campoConferido, validarFotosExtras, devidoNoRodizio, diaDaSemana, distribuirRodizio, nomeSlot, slotDoDia, ultimaDataDoSlot, configDoDia, CAMPOS_SISTEMA_PADRAO, type CampoExtra } from '../src';
 
 const campo = (p: Partial<CampoExtra> = {}): CampoExtra => ({
   id: 'agua', rotulo: 'Conferir água', tipo: 'sim_nao', obrigatorio: true, ativo: true, tipos_veiculo: [], unidade: '', dica: '', exemplo: '',
   opcoes: [], min: null, max: null, dias_semana: [6], alerta: '', exigir_foto: false,
-  frequencia: 'rodizio', rodizio_ciclo: 7, rodizio_repescagem: true, rodizio_inicio: '2026-12-01', ...p,
+  frequencia: 'rodizio', rodizio_ciclo: 7, rodizio_repescagem: true, rodizio_nao_pendente: true, rodizio_inicio: '2026-12-01', ...p,
 });
 
 describe('rodízio', () => {
@@ -42,6 +42,23 @@ describe('rodízio', () => {
     const at = aplicarRodizio(cfg, { agua: 'atrasado' }, { agua: 6 }).campos_extras![0];
     expect(at.ativo).toBe(true);
     expect(at.dica).toContain('era de sábado');
+  });
+
+  it('"Não" fica pendente: só o "Sim" encerra e a foto é pedida só no "Sim"', () => {
+    const c = campo({ exigir_foto: true });
+    expect(campoConferido(c, { agua: false }, [])).toBe(false);
+    expect(campoConferido(c, {}, ['agua'])).toBe(false);
+    expect(campoConferido(c, { agua: true }, [])).toBe(true);
+    const erros = (x: CampoExtra, v: unknown) => validarFotosExtras([x], 'ONIBUS', { agua: v }, () => false);
+    expect(erros(c, false)).toEqual({});
+    expect(erros(c, 'nao')).toEqual({});
+    expect(erros(c, 'sim')).toHaveProperty('agua');
+    expect(erros(c, undefined)).toHaveProperty('agua');
+    // desligado, ou fora do rodízio: "Não" é uma resposta como as outras
+    for (const x of [campo({ exigir_foto: true, rodizio_nao_pendente: false }), campo({ exigir_foto: true, frequencia: 'dias' })]) {
+      expect(campoConferido(x, { agua: false }, [])).toBe(true);
+      expect(erros(x, false)).toHaveProperty('agua');
+    }
   });
 
   it('distribui por igual e por tipo, mantendo quem já tem dia', () => {

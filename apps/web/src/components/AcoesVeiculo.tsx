@@ -7,6 +7,7 @@ import { useApp } from '../lib/contexto';
 import { useEstado } from '../lib/dados';
 import type { ItemQuadro } from '../lib/tipos';
 import { CampoRoleta, camposLeitura, Info, leituraValida, leituraVazia, type EstadoLeitura } from './Campos';
+import { ConferirDepois } from './ConferirDepois';
 import { ConcluirLancamento } from './ConcluirLancamento';
 import { DetalheAbastecimento } from './DetalheAbastecimento';
 import { IcAlerta, IcBomba, IcCheck, IcDesfazer, IcOlho } from './Icones';
@@ -45,6 +46,7 @@ function VeiculoTitulo({ item }: { item: ItemQuadro }) {
     <span className="flex items-center gap-2 flex-wrap">
       <span className="num text-3xl">{item.numero_ordem}</span>
       {item.situacao === 'ABASTECIDO' && (item.a_concluir?.length ? <span className="pill pill-conc" data-testid="pill-concluir">Falta concluir</span> : <span className="pill pill-ok">Abastecido</span>)}
+      {!!item.rodizio?.aguardando?.length && <span className="pill pill-conf">Falta conferir</span>}
       {item.situacao === 'NAO_ABASTECIDO' && <span className="pill pill-bad">NÃO ABASTECIDO</span>}
       {item.situacao === 'PENDENTE' && <span className="pill pill-muted">Falta</span>}
       {item.diario_obrigatorio && <span className="pill pill-warn">Diário obrigatório</span>}
@@ -70,6 +72,7 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoConclui
   const minutos = item.ciencia_em ? (Date.now() - new Date(item.ciencia_em).getTime()) / 60_000 : 999;
   const noPlantao = useEstado().data?.corrige_no_plantao === true;
   const faltam = item.situacao === 'ABASTECIDO' ? item.a_concluir ?? [] : [];
+  const conferir = aberto && !conferente && item.situacao === 'ABASTECIDO' && item.abastecimento_id ? config.campos_extras.filter((c) => item.rodizio?.aguardando?.includes(c.id)) : [];
   const cs = config.campos_sistema;
   const nomeCampo = (c: string) => cs[c as keyof typeof cs]?.rotulo ?? c;
   const podeConcluir = aberto && faltam.length > 0 && !conferente && !!item.abastecimento_id;
@@ -102,6 +105,7 @@ function Resumo({ item, movimentoId, aberto, origem, aoNao, aoDetalhe, aoConclui
 
       {item.situacao === 'ABASTECIDO' && (
         <>
+          {conferir.map((c) => <ConferirDepois key={c.id} item={item} campo={c} aoConcluir={aoFechar} />)}
           <dl className="grid grid-cols-2 gap-3">
             <Info rotulo="Lançado por">{item.abastecedor}</Info>
             <Info rotulo="Hora">{formatHoraBR(item.hora)}</Info>

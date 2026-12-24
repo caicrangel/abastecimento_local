@@ -67,6 +67,30 @@ test('rodízio: frota dividida pelos dias, campo só nos veículos do dia, admin
     await expect(destaque.locator(`[data-numero="${outroDoDia.numero_ordem}"]`)).toHaveCount(0);
     await expect(page.locator(`[data-numero="${outroDoDia.numero_ordem}"]`)).toHaveAttribute('data-situacao', 'ABASTECIDO');
 
+    // respondeu "Não" (ex.: esperar esfriar): continua em cima, em azul, até voltar e marcar "Sim"
+    const depois = pend.filter((p) => p.rodizio?.devidos.conferir_agua).find((p) => ![doDia.veiculo_id, outroDoDia.veiculo_id].includes(p.veiculo_id))!;
+    const rn = await page.request.post('/api/abastecimentos', {
+      headers: { 'idempotency-key': randomUUID() },
+      multipart: {
+        veiculo_id: depois.veiculo_id, roleta: String((depois.ultima_roleta ?? 100000) + 50), arla_l: '0', diesel_l: '40',
+        extras: JSON.stringify({ conferir_agua: 'nao' }),
+        foto: { name: 'f.jpg', mimeType: 'image/jpeg', buffer: FOTO },
+      },
+    });
+    expect(rn.ok(), await rn.text()).toBeTruthy();
+    await page.goto(`/lancar?veiculo=${doDia.veiculo_id}`);
+    await page.getByTestId('campo-extra-conferir_agua').getByRole('button', { name: 'Não' }).click();
+    await expect(page.getByTestId('aviso-pendente-conferir_agua')).toBeVisible();
+    await page.goto('/');
+    const celula = page.getByTestId('rodizio-aguardando').locator(`[data-numero="${depois.numero_ordem}"]`);
+    await expect(celula).toHaveAttribute('data-conferir', 'true');
+    await expect(page.locator(`[data-numero="${depois.numero_ordem}"]`)).toHaveCount(1);
+    await celula.click();
+    await page.getByTestId('conferir-sim-conferir_agua').click();
+    await expect(page.getByTestId('rodizio-aguardando')).toHaveCount(0);
+    await expect(page.locator(`[data-numero="${depois.numero_ordem}"]`)).toHaveAttribute('data-situacao', 'ABASTECIDO');
+    await expect(destaque.locator(`[data-numero="${depois.numero_ordem}"]`)).toHaveCount(0);
+
     // admin muda o dia de um veículo do dia: some do lançamento de hoje
     await frota.getByTestId(`rodizio-veiculo-${doDia.numero_ordem}`).click();
     const mover = admin.getByTestId('rodizio-mover');

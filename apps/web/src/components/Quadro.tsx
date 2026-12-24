@@ -84,9 +84,10 @@ export function Quadro({ itens, compacto, desabilitado, selecionando, selecionad
     <div className={`quadro ${compacto ? 'compacto' : ''} ${selecionando ? 'selecionando' : ''}`} data-testid="quadro" role="grid" aria-label="Quadro da frota">
       {itens.map((i) => {
         const concluir = i.situacao === 'ABASTECIDO' && !!i.a_concluir?.length;
-        const cls = concluir ? 'conc' : i.situacao === 'ABASTECIDO' ? 'ok' : i.situacao === 'NAO_ABASTECIDO' ? 'bad' : '';
+        const conferir = i.situacao === 'ABASTECIDO' && !!i.rodizio?.aguardando?.length;
+        const cls = conferir && !concluir ? 'conf' : concluir ? 'conc' : i.situacao === 'ABASTECIDO' ? 'ok' : i.situacao === 'NAO_ABASTECIDO' ? 'bad' : '';
         const sel = selecionados?.has(i.veiculo_id);
-        const titulo = `${i.numero_ordem} — ${concluir ? 'falta concluir o lançamento' : i.situacao === 'ABASTECIDO' ? 'abastecido' : i.situacao === 'NAO_ABASTECIDO' ? 'NÃO ABASTECIDO' : 'falta'}${i.diario_obrigatorio ? ' (abastecimento diário obrigatório)' : ''}`;
+        const titulo = `${i.numero_ordem} — ${concluir ? 'falta concluir o lançamento' : conferir ? 'abastecido, falta conferir' : i.situacao === 'ABASTECIDO' ? 'abastecido' : i.situacao === 'NAO_ABASTECIDO' ? 'NÃO ABASTECIDO' : 'falta'}${i.diario_obrigatorio ? ' (abastecimento diário obrigatório)' : ''}`;
         return (
           <button
             key={i.veiculo_id}
@@ -95,6 +96,7 @@ export function Quadro({ itens, compacto, desabilitado, selecionando, selecionad
             className={`celula ${cls} ${i.rotulo_completo ? 'pequeno' : ''} ${!i.na_lista ? 'fora' : ''} ${sel ? 'sel' : ''} ${pulsos.has(i.veiculo_id) ? 'pulso' : ''}`}
             data-situacao={i.situacao}
             data-concluir={concluir || undefined}
+            data-conferir={conferir || undefined}
             data-numero={i.numero_ordem}
             aria-pressed={selecionando ? !!sel : undefined}
             aria-label={titulo}

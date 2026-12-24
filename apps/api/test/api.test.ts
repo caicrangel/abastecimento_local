@@ -7,6 +7,7 @@ import { abrirMovimento } from '../src/services/movimentos';
 import { dataDB } from '../src/lib/util';
 import { diaDaSemana, slotDoDia, somarDias } from '@cbh/shared';
 import { invalidarConfig } from '../src/lib/config';
+import { rodizioDoMovimento } from '../src/services/rodizio';
 
 let app: FastifyInstance;
 let admin: string;
@@ -900,6 +901,56 @@ describe('campo extra em rodízio (frota dividida pelos dias)', () => {
     const p14 = await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [{ ...campo, rodizio_ciclo: 14 }] } });
     expect(p14.statusCode, p14.body).toBe(200);
     expect((await get('/api/rodizio/agua', admin)).json().dias).toHaveLength(14);
+  });
+});
+
+describe('rodízio: "Não" fica pendente até o "Sim"', () => {
+  it('continua no quadro, outro abastecedor confirma com foto; sem confirmar, é cobrado no próximo movimento', async () => {
+    await criarVeiculos(14);
+    const mov = (await abrir()) as { id: string; data_referencia: string };
+    const campo = { id: 'agua', rotulo: 'Água conferida?', tipo: 'sim_nao', obrigatorio: true, ativo: true, tipos_veiculo: [], exigir_foto: true, frequencia: 'rodizio', rodizio_ciclo: 7 };
+    expect((await app.inject({ method: 'PUT', url: '/api/configuracoes', headers: { cookie: admin }, payload: { campos_extras: [campo] } })).statusCode).toBe(200);
+    type P = { veiculo_id: string; rodizio: { devidos: Record<string, string>; aguardando?: string[] } | null };
+    const pend = (await get('/api/lancamento/pendentes', marcos)).json().veiculos as P[];
+    const [v1, v2] = pend.filter((p) => p.rodizio?.devidos.agua);
+    const fora = pend.find((p) => !p.rodizio?.devidos.agua)!;
+    const nao = { roleta: 1, arla_l: 0, diesel_l: 50, extras: JSON.stringify({ agua: 'nao' }) };
+    // "Não" salva sem foto e o veículo continua devendo
+    const a1 = await lancar(app, marcos, { ...nao, veiculo_id: v1.veiculo_id });
+    expect(a1.statusCode, a1.body).toBe(201);
+    const a2 = await lancar(app, marcos, { ...nao, veiculo_id: v2.veiculo_id });
+    const a3 = await lancar(app, marcos, { ...nao, veiculo_id: fora.veiculo_id });
+    const noQuadro = async (id: string) => ((await get('/api/movimentos/atual', marcos)).json().quadro.itens as P[]).find((i) => i.veiculo_id === id)!.rodizio;
+    expect(await noQuadro(v1.veiculo_id)).toMatchObject({ devidos: { agua: 'dia' }, aguardando: ['agua'] });
+    expect(await noQuadro(fora.veiculo_id)).toBeNull();
+
+    const conferir = async (id: string, cookie: string, campoId = 'agua', foto?: Buffer) => {
+      const m = multipart({ campo: campoId }, foto);
+      return app.inject({ method: 'POST', url: `/api/abastecimentos/${id}/conferir`, payload: m.payload, headers: { ...m.headers, cookie } });
+    };
+    expect((await conferir(a1.json().id, joana)).statusCode).toBe(400); // exige foto
+    expect((await patch(`/api/abastecimentos/${a1.json().id}`, marcos, { extras: { agua: 'sim' } })).statusCode).toBe(400); // na correção também
+    expect((await conferir(a1.json().id, joana, 'nada', await fotoJpeg())).statusCode).toBe(400);
+    expect((await conferir(a3.json().id, joana, 'agua', await fotoJpeg())).statusCode).toBe(400); // não é do dia
+    const ok = await conferir(a1.json().id, joana, 'agua', await fotoJpeg());
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json()).toMatchObject({ extras: { agua: true }, fotos_extras: ['agua'], abastecedor: a1.json().abastecedor });
+    expect(await noQuadro(v1.veiculo_id)).toBeNull();
+    expect((await conferir(a1.json().id, joana, 'agua', await fotoJpeg())).statusCode).toBe(409);
+    expect(await prisma.auditoria.count({ where: { entidade_id: a1.json().id, acao: 'CONFERIR' } })).toBe(1);
+
+    // sem resposta (ex.: abastecido antes de ligar o rodízio): não aparece como "falta voltar"
+    await prisma.abastecimentos.update({ where: { id: a2.json().id }, data: { extras: {} } });
+    expect((await noQuadro(v2.veiculo_id))!.aguardando).toEqual([]);
+    await prisma.abastecimentos.update({ where: { id: a2.json().id }, data: { extras: { agua: false } } });
+
+    // movimento passado: o "Não" não conta como conferido, o "Sim" conta
+    await prisma.movimentos.update({ where: { id: mov.id }, data: { status: 'FECHADO', fechado_em: new Date() } });
+    expect((await conferir(a2.json().id, joana, 'agua', await fotoJpeg())).statusCode).toBe(409);
+    const cfg = (await get('/api/configuracoes', admin)).json().config;
+    const amanha = await rodizioDoMovimento(cfg, somarDias(mov.data_referencia, 1));
+    expect(amanha.get(v1.veiculo_id)!.devidos.agua).toBeUndefined();
+    expect(amanha.get(v2.veiculo_id)!.devidos.agua).toBe('atrasado');
   });
 });
 
